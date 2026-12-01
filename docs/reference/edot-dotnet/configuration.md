@@ -233,7 +233,7 @@ How captured headers are recorded:
 
 * Request headers are captured as `http.request.header.<name>` when the request starts, before middleware such as forwarded-headers handling can change them. Response headers are captured as `http.response.header.<name>` when the request ends, so headers added late (for example in `OnStarting` callbacks) are included. Response trailers are not captured.
 * `<name>` is the configured name in lower case, for example `http.request.header.x-request-id`. Header lookup is case-insensitive.
-* Each value is a string array with one element per value the framework exposes. Values are not split or joined. An absent header produces no attribute; an empty value is one empty string.
+* Each value is a string array with one element per value the framework exposes. Values are not split or joined. An absent header produces no attribute. An empty value is one empty string.
 * Repeated request header lines depend on the web server. Kestrel exposes each line as a separate value. When the application is hosted in IIS (ASP.NET, or ASP.NET Core in-process), IIS combines the lines into one comma-joined value before the application sees it, and that value is captured as one element. For example, `X-Multi: m1` and `X-Multi: m2` are captured as `["m1", "m2"]` with Kestrel and as `["m1, m2"]` in IIS.
 * EDOT .NET never overwrites an attribute that is already present on the span.
 
@@ -242,7 +242,7 @@ Requirements and limitations:
 * Headers are added after the server span is created, so they are not available to samplers. A sampling rule that matches on `http.request.header.<name>` does not see headers captured by EDOT .NET.
 * Capturing headers does not register server instrumentation. Your application must still trace incoming requests, for example with the ASP.NET Core instrumentation registered by EDOT .NET's assembly scanning or explicitly (explicit registration is required for native AOT).
 * ASP.NET Core: capture targets the hosting server span with W3C trace context propagation. Configurations where the instrumentation replaces that span, such as `EnableNewRootSpan` or a non-W3C propagator that creates a sibling span, are not supported: headers might be missing or recorded on a span that is not exported.
-* ASP.NET (.NET Framework): capture uses the request and response enrichers of the OpenTelemetry ASP.NET instrumentation and its `TelemetryHttpModule`. Response headers are captured only when IIS runs in integrated pipeline mode; in classic mode they are skipped.
+* ASP.NET (.NET Framework): capture uses the request and response enrichers of the OpenTelemetry ASP.NET instrumentation and its `TelemetryHttpModule`. Response headers are captured only when IIS runs in integrated pipeline mode. In classic mode, they are skipped.
 * ASP.NET (.NET Framework) with the NuGet package: EDOT .NET chains its enrichers after any enricher configured earlier. An `EnrichWithHttpRequest` or `EnrichWithHttpResponse` delegate you assign in a callback registered after EDOT .NET's replaces EDOT .NET's unless your delegate calls the previous one. When `SkipInstrumentationAssemblyScanning` is `true`, EDOT .NET does not register the ASP.NET instrumentation, but it still configures header capture for the instrumentation you register explicitly with `AddAspNetInstrumentation()`, before or after `AddElasticOpenTelemetry`. Configuring capture never registers or activates the instrumentation. If you pass a callback to `AddAspNetInstrumentation` that assigns `EnrichWithHttpRequest` or `EnrichWithHttpResponse` after EDOT .NET has been configured, chain the previous delegate to preserve capture.
 
 With the zero-code installation, the upstream OpenTelemetry auto-instrumentation has its own header capture settings (`OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_CAPTURE_REQUEST_HEADERS` and related variables), which EDOT .NET neither reads nor changes. Configure each header through one mechanism only, preferably the Elastic settings. If a header is configured through both, the upstream value wins. Upstream records a single value as a string and, on ASP.NET Core, multiple values as one comma-joined string rather than an array.
@@ -254,7 +254,7 @@ The central configuration keys `http_server_capture_request_headers` and `http_s
 * Type: List of header names
 * Default: not set (no request headers are captured)
 
-The names of incoming request headers to capture on server spans. Names must be valid HTTP header names; invalid names are ignored. A `*` entry and wildcards are not supported. A name that contains `*`, such as `x-forwarded-*`, only matches a header with exactly that name.
+The names of incoming request headers to capture on server spans. Names must be valid HTTP header names. Invalid names are ignored. A `*` entry and wildcards are not supported. A name that contains `*`, such as `x-forwarded-*`, only matches a header with exactly that name.
 
 | Configuration method | Key |
 |---|---|
@@ -314,7 +314,7 @@ var options = new ElasticOpenTelemetryOptions
 builder.AddElasticOpenTelemetry(options);
 ```
 
-A list from a higher-precedence source replaces a lower one entirely; lists are not merged. Names are trimmed, lower-cased and de-duplicated.
+A list from a higher-precedence source replaces a lower one entirely. Lists are not merged. Names are trimmed, lower-cased and de-duplicated.
 
 :::{note}
 Within `IConfiguration`, configuration providers are combined before EDOT .NET reads them, and array entries are combined by index. A higher-precedence provider with a shorter or empty array does not remove the extra entries of a lower provider, and array entries from one provider are used even if another provider sets the same key to a string. To replace or clear a list reliably across configuration providers, use comma-separated strings consistently, or set the list through the environment variable or in code.
