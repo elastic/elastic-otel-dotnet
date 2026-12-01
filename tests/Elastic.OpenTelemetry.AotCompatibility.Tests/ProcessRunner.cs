@@ -107,8 +107,9 @@ internal sealed class RunningProcess : IAsyncDisposable
 		if (!exited)
 			throw new TimeoutException($"Process did not exit within {timeout}.{Environment.NewLine}{Output}");
 
-		// Give the asynchronous output readers a moment to deliver the final lines.
-		await Task.Delay(500);
+		// Drain both redirected streams to EOF, with a bound for inherited pipes.
+		using var drainTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		await _process.WaitForExitAsync(drainTimeout.Token).ConfigureAwait(false);
 	}
 
 	internal async Task<string> WaitForOutputAsync(Func<string, bool> condition, TimeSpan timeout)
