@@ -5,6 +5,7 @@
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core.Configuration;
 using Elastic.OpenTelemetry.Diagnostics;
+using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -14,12 +15,25 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 {
 	private int _disposed;
 
+	// Guarded by ElasticOpenTelemetry.Lock.
+	private HttpServerCaptureSubscriber? _httpServerCaptureSubscriber;
+
 	internal Guid InstanceId { get; } = Guid.NewGuid();
 
 	internal CompositeLogger Logger { get; }
 	internal LoggingEventListener LoggingEventListener { get; }
 	internal CompositeElasticOpenTelemetryOptions Options { get; }
 	internal CentralConfiguration? CentralConfiguration { get; }
+
+	/// <summary>
+	/// The tracing policy read by EDOT's tracing callbacks. Frozen when these components are disposed.
+	/// </summary>
+	internal SettingsHolder<TraceRuntimeSettings> TraceSettings { get; }
+
+	/// <summary>
+	/// The HTTP header-capture lifecycle for these components. Deactivated when these components are disposed.
+	/// </summary>
+	internal HttpServerCaptureRegistration HttpServerCapture { get; }
 
 	public ElasticOpenTelemetryComponents(
 		CompositeLogger logger,
@@ -39,6 +53,95 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 		LoggingEventListener = loggingEventListener;
 		Options = options;
 		CentralConfiguration = centralConfiguration;
+
+		TraceSettings = new(TraceRuntimeSettings.FromOptions(options));
+		HttpServerCapture = new(TraceSettings);
+	}
+
+	/// <summary>
+	/// <c>true</c> when HTTP header-capture hooks should be installed: capture is configured, or OpAMP is enabled so
+	/// that central configuration could enable capture later without a restart.
+	/// </summary>
+	internal bool ShouldRegisterHttpServerCapture() =>
+		TraceSettings.Current.HttpServerCapture.IsEnabled || Options.IsOpAmpEnabled();
+
+	/// <summary>
+	/// The registered hosting-event subscriber, or <c>null</c> when capture was not registered or these components
+	/// have been disposed.
+	/// </summary>
+	internal HttpServerCaptureSubscriber? HttpServerCaptureSubscriber
+	{
+		get
+		{
+			using (ElasticOpenTelemetry.Lock.EnterScope())
+				return _httpServerCaptureSubscriber;
+		}
+	}
+
+	/// <summary>
+	/// Logs the effective capture configuration and, when <see cref="ShouldRegisterHttpServerCapture"/> is
+	/// <c>true</c>, ensures the hosting-event subscriber is registered. Safe to call repeatedly and concurrently.
+	/// </summary>
+	internal void ConfigureHttpServerCapture(ILogger logger)
+	{
+		HttpServerCapture.LogEffectiveConfiguration(logger);
+
+		if (ShouldRegisterHttpServerCapture())
+			EnsureHttpServerCaptureRegistered(logger);
+	}
+
+	/// <summary>
+	/// Creates and subscribes the hosting-event subscriber once. A call racing disposal cannot leave a live
+	/// subscription behind.
+	/// </summary>
+	internal void EnsureHttpServerCaptureRegistered(ILogger logger)
+	{
+		HttpServerCaptureSubscriber subscriber;
+		PolicyConflict? conflict = null;
+
+		using (ElasticOpenTelemetry.Lock.EnterScope())
+		{
+			if (Volatile.Read(ref _disposed) != 0 || _httpServerCaptureSubscriber is not null)
+				return;
+
+			subscriber = new HttpServerCaptureSubscriber(HttpServerCapture, logger);
+			_httpServerCaptureSubscriber = subscriber;
+
+			var settings = TraceSettings.Current.HttpServerCapture;
+
+			foreach (var other in ElasticOpenTelemetry.SharedComponents)
+			{
+				if (ReferenceEquals(other, this) || other._httpServerCaptureSubscriber is null || Volatile.Read(ref other._disposed) != 0)
+					continue;
+
+				var otherSettings = other.TraceSettings.Current.HttpServerCapture;
+				if (!settings.HasSameHeaderLists(otherSettings))
+				{
+					conflict = new(other.InstanceId, otherSettings, settings);
+					break;
+				}
+			}
+		}
+
+		// Never log or subscribe while holding the components lock.
+		if (conflict is { } c)
+		{
+			try
+			{
+				logger.LogHttpServerCaptureConflictingPolicy(InstanceId,
+					HttpServerCaptureSettings.FormatNames(c.Settings.RequestHeaderNames),
+					HttpServerCaptureSettings.FormatNames(c.Settings.ResponseHeaderNames),
+					c.OtherInstanceId,
+					HttpServerCaptureSettings.FormatNames(c.OtherSettings.RequestHeaderNames),
+					HttpServerCaptureSettings.FormatNames(c.OtherSettings.ResponseHeaderNames));
+			}
+			catch
+			{
+				// Diagnostics must never fail SDK registration.
+			}
+		}
+
+		subscriber.Subscribe();
 	}
 
 	internal void SetAdditionalLogger(ILogger logger, SdkActivationMethod activationMethod)
@@ -57,8 +160,7 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 			return;
 
-		using (ElasticOpenTelemetry.Lock.EnterScope())
-			ElasticOpenTelemetry.SharedComponents.Remove(this);
+		CleanUpTracingRegistrations();
 
 		CentralConfiguration?.Dispose();
 		Logger.Dispose();
@@ -70,12 +172,33 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 			return;
 
-		using (ElasticOpenTelemetry.Lock.EnterScope())
-			ElasticOpenTelemetry.SharedComponents.Remove(this);
+		CleanUpTracingRegistrations();
 
 		if (CentralConfiguration is not null)
 			await CentralConfiguration.DisposeAsync().ConfigureAwait(false);
 		await Logger.DisposeAsync().ConfigureAwait(false);
 		await LoggingEventListener.DisposeAsync().ConfigureAwait(false);
 	}
+
+	// Shared by both disposal paths, before the logger is disposed. The frozen tracing policy stays readable by a
+	// still-live provider, but capture is permanently deactivated and its subscriptions are released.
+	private void CleanUpTracingRegistrations()
+	{
+		HttpServerCaptureSubscriber? subscriber;
+
+		using (ElasticOpenTelemetry.Lock.EnterScope())
+		{
+			TraceSettings.Freeze();
+			HttpServerCapture.Deactivate();
+
+			subscriber = _httpServerCaptureSubscriber;
+			_httpServerCaptureSubscriber = null;
+
+			ElasticOpenTelemetry.SharedComponents.Remove(this);
+		}
+
+		subscriber?.Dispose();
+	}
+
+	private readonly record struct PolicyConflict(Guid OtherInstanceId, HttpServerCaptureSettings OtherSettings, HttpServerCaptureSettings Settings);
 }

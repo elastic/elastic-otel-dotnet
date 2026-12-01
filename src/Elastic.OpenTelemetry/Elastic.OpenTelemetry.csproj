@@ -57,13 +57,17 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Reference Include="System.Net.Http" Condition="'$(TargetFramework)' == 'net462'" />
+  <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
+    <Reference Include="System.Net.Http" />
+    <!-- HTTP header capture: System.Web provides the ASP.NET enricher types. Modern .NET reaches ASP.NET Core through
+         unsafe accessors (AspNetCoreAccessors.cs) and takes no ASP.NET Core reference. -->
+    <Reference Include="System.Web" />
   </ItemGroup>
   
   <ItemGroup>
     <InternalsVisibleTo Include="Elastic.OpenTelemetry.Tests" Key="$(ExposedPublicKey)" />
     <InternalsVisibleTo Include="Elastic.OpenTelemetry.IntegrationTests" Key="$(ExposedPublicKey)" />
+    <InternalsVisibleTo Include="Elastic.OpenTelemetry.NetFramework.Tests" Key="$(ExposedPublicKey)" />
   </ItemGroup>
 
   <ItemGroup>

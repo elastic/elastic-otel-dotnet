@@ -41,4 +41,10 @@
       Condition="'$(TargetFramework)' == 'net462' OR '$(TargetFramework)' == 'net10.0' OR '$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
 
+  <!-- HTTP header capture: System.Web provides the ASP.NET enricher types. Modern .NET reaches ASP.NET Core through
+       unsafe accessors (AspNetCoreAccessors.cs) and takes no ASP.NET Core reference. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
+    <Reference Include="System.Web" />
+  </ItemGroup>
+
 </Project>

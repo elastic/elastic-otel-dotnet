@@ -110,6 +110,21 @@ internal static class ElasticOpenTelemetry
 
 		ActivationMethod = activationMethod;
 
+		var components = BootstrapCore(activationMethod, options, services, invocationCount);
+
+		// Parser warnings belong to the incoming options, which may differ from the reused components' options, so
+		// emit them on every return path, using the resolved components' logger and outside the bootstrap lock.
+		options.EmitDeferredParsingDiagnostics(components.Logger);
+
+		return components;
+	}
+
+	private static ElasticOpenTelemetryComponents BootstrapCore(
+		SdkActivationMethod activationMethod,
+		CompositeElasticOpenTelemetryOptions options,
+		IServiceCollection? services,
+		int invocationCount)
+	{
 		ElasticOpenTelemetryComponents components;
 
 		// We only expect this to be allocated a handful of times, generally once.

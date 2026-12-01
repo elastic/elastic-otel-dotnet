@@ -1,0 +1,86 @@
+// Licensed to Elasticsearch B.V under one or more agreements.
+// Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
+// See the LICENSE file in the project root for more information
+
+// Minimal API with no Elastic or OpenTelemetry references. The auto-instrumentation profiler injects EDOT at
+// runtime. After starting it sends itself requests, then stops and prints APP_COMPLETE.
+//
+// - /ok, /healthz and /ok with a kube-probe user agent are used by the ignore-rules tests.
+// - /headers is requested over a raw socket so that repeated header lines reach Kestrel as separate values; it
+//   is used by the HTTP header capture tests.
+
+using System.Net.Sockets;
+using System.Text;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Logging.ClearProviders();
+builder.WebHost.UseUrls("http://127.0.0.1:0");
+
+var app = builder.Build();
+
+app.MapGet("/ok", () => "ok");
+app.MapGet("/healthz", () => "healthy");
+app.MapGet("/headers", (HttpContext context) =>
+{
+	context.Response.Headers["X-Response-Id"] = "response-id";
+	context.Response.Headers["X-Shared-Response"] = "shared-response";
+	return "headers";
+});
+
+await app.StartAsync().ConfigureAwait(false);
+
+try
+{
+	var address = new Uri(app.Urls.First());
+	Console.WriteLine($"APP_STARTED {address}");
+
+	using (var client = new HttpClient { BaseAddress = address })
+	{
+		using (var response = await client.GetAsync("/ok").ConfigureAwait(false))
+			response.EnsureSuccessStatusCode();
+
+		using (var response = await client.GetAsync("/healthz").ConfigureAwait(false))
+			response.EnsureSuccessStatusCode();
+
+		using var probe = new HttpRequestMessage(HttpMethod.Get, "/ok");
+		probe.Headers.TryAddWithoutValidation("User-Agent", "kube-probe/1.0");
+		using (var response = await client.SendAsync(probe).ConfigureAwait(false))
+			response.EnsureSuccessStatusCode();
+	}
+
+	await SendHeadersRequestAsync(address).ConfigureAwait(false);
+}
+finally
+{
+	await app.StopAsync().ConfigureAwait(false);
+}
+
+Console.WriteLine("APP_COMPLETE");
+
+static async Task SendHeadersRequestAsync(Uri address)
+{
+	using var tcp = new TcpClient();
+	await tcp.ConnectAsync(address.Host, address.Port).ConfigureAwait(false);
+	using var stream = tcp.GetStream();
+
+	var request =
+		"GET /headers HTTP/1.1\r\n" +
+		$"Host: {address.Authority}\r\n" +
+		"X-Request-Id: request-id\r\n" +
+		"X-Shared-Single: s\r\n" +
+		"X-Shared-Multi: m1\r\n" +
+		"X-Shared-Multi: m2\r\n" +
+		"X-Elastic-Only: e1\r\n" +
+		"X-Elastic-Only: e2\r\n" +
+		"Connection: close\r\n" +
+		"\r\n";
+
+	var bytes = Encoding.ASCII.GetBytes(request);
+	await stream.WriteAsync(bytes).ConfigureAwait(false);
+
+	using var reader = new StreamReader(stream, Encoding.ASCII);
+	var response = await reader.ReadToEndAsync().ConfigureAwait(false);
+
+	if (!response.StartsWith("HTTP/1.1 200", StringComparison.Ordinal))
+		throw new InvalidOperationException($"Unexpected /headers response: {response}");
+}

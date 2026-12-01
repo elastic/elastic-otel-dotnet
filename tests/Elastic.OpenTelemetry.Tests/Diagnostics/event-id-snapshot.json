@@ -303,6 +303,62 @@
     {
       "eventId": 223,
       "eventName": "DisposingElasticOpAmpClient"
+    },
+    {
+      "eventId": 230,
+      "eventName": "HttpServerCaptureConfigured"
+    },
+    {
+      "eventId": 231,
+      "eventName": "HttpServerCaptureAttached"
+    },
+    {
+      "eventId": 232,
+      "eventName": "HttpServerCaptureCredentialHeader"
+    },
+    {
+      "eventId": 233,
+      "eventName": "HttpServerCaptureInvalidHeaderName"
+    },
+    {
+      "eventId": 234,
+      "eventName": "HttpServerCaptureWildcardIgnored"
+    },
+    {
+      "eventId": 235,
+      "eventName": "HttpServerCaptureUnsupportedTarget"
+    },
+    {
+      "eventId": 236,
+      "eventName": "AspNetResponseHeaderCaptureUnavailable"
+    },
+    {
+      "eventId": 237,
+      "eventName": "AspNetHeaderCaptureDelegatesInstalled"
+    },
+    {
+      "eventId": 238,
+      "eventName": "HttpServerCaptureHandlerFailed"
+    },
+    {
+      "eventId": 239,
+      "eventName": "HttpServerCaptureConflictingPolicy"
+    },
+    {
+      "eventId": 245,
+      "eventName": "AspNetCoreExceptionEnricherConfigurationFailed"
+    },
+    {
+      "eventId": 246,
+      "eventName": "AspNetHeaderCaptureEnricherInstallationFailed"
+    },
+    {
+      "eventId": 247,
+      "eventName": "HttpServerCaptureUnexpectedPayload"
+    },
+    {
+      "eventId": 248,
+      "eventName": "HttpServerCaptureAsteriskIsLiteral"
     }
   ]
 }

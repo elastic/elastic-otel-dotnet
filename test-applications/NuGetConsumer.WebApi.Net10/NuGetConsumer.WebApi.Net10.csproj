@@ -1,0 +1,35 @@
+<!--
+  NuGetConsumer.WebApi.Net10: an ASP.NET Core application consuming the packed Elastic.OpenTelemetry package from a
+  local feed. It registers ASP.NET Core tracing explicitly with a console exporter, sends itself one request and
+  prints APP_COMPLETE. Used by the HTTP header capture integration tests.
+-->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <MinVerSkip>true</MinVerSkip>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+    <!-- Opt out of central package management: this app consumes EDOT from a local feed at test time. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="MinVer" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(ElasticOtelVersion)' != ''">
+    <PackageReference Include="Elastic.OpenTelemetry" Version="$(ElasticOtelVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ElasticOtelVersion)' == ''">
+    <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.21.0" />
+  </ItemGroup>
+
+</Project>

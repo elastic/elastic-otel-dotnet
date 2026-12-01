@@ -102,8 +102,6 @@ public class NuGetAutoInstrFixture : IAsyncLifetime
 				?? throw new InvalidOperationException(
 					"Failed to determine package version after packing. " +
 					$"Feed directory: {_feed.FeedPath}");
-			NuGetPackageFixture.InvalidateGlobalCacheEntry(
-				"Elastic.OpenTelemetry.AutoInstrumentation", PackageVersion, WriteFixtureLog);
 
 			// 3. Write nuget.config for the consumer apps
 			var nugetConfigDir = Path.Combine(Path.GetTempPath(), $"edot-nuget-autoinstr-config-{Guid.NewGuid():N}");
@@ -146,7 +144,7 @@ public class NuGetAutoInstrFixture : IAsyncLifetime
 
 			await RunDotnetAsync(
 				$"restore \"{aotProjectPath}\" " +
-				$"--configfile \"{configFilePath}\" " +
+				$"--configfile \"{configFilePath}\" --packages \"{_feed.PackagesPath}\" " +
 				$"{aotBaseOutputArg} {aotBaseIntermediateOutputArg} " +
 				$"-p:ElasticOtelVersion={PackageVersion}", aotSetupCts.Token).ConfigureAwait(false);
 
@@ -196,7 +194,7 @@ public class NuGetAutoInstrFixture : IAsyncLifetime
 
 		await RunDotnetAsync(
 			$"restore \"{projectPath}\" " +
-			$"--configfile \"{configFilePath}\" " +
+			$"--configfile \"{configFilePath}\" --packages \"{_feed.PackagesPath}\" " +
 			$"{baseOutputArg} {baseIntermediateOutputArg} " +
 			$"-p:ElasticOtelVersion={PackageVersion}", ct).ConfigureAwait(false);
 
@@ -248,6 +246,9 @@ public class NuGetAutoInstrFixture : IAsyncLifetime
 
 	private static string? FindDistributionZip(string solutionRoot)
 	{
+		if (Environment.GetEnvironmentVariable("EDOT_TEST_DISTRIBUTION_DIRECTORY") is { Length: > 0 } artifactDirectory)
+			return Directory.GetFiles(artifactDirectory, $"elastic-dotnet-instrumentation-{GetPlatformZipSuffix()}.zip").Single();
+
 		var distDir = Path.Combine(solutionRoot, ".artifacts", "elastic-distribution");
 
 		if (!Directory.Exists(distDir))

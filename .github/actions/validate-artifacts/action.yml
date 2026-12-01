@@ -1,0 +1,32 @@
+name: Validate packed HTTP capture artifacts
+description: Run the HTTP capture tests against the release packages and redistributables.
+
+runs:
+  using: composite
+  steps:
+    - name: Install native AOT prerequisites (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v clang || ! test -f /usr/include/zlib.h; then
+          sudo apt-get update
+          sudo apt-get install --yes clang zlib1g-dev
+        fi
+
+    - name: Validate packed artifacts
+      shell: bash
+      env:
+        EDOT_TEST_PACKAGE_DIRECTORY: ${{ github.workspace }}/.artifacts/package/release
+        EDOT_TEST_DISTRIBUTION_DIRECTORY: ${{ github.workspace }}/.artifacts/elastic-distribution
+      run: |
+        set -euo pipefail
+        dotnet test tests/Elastic.OpenTelemetry.IntegrationTests/Elastic.OpenTelemetry.IntegrationTests.csproj \
+          -c Release --no-build --no-restore --filter "FullyQualifiedName~HttpCapture" \
+          '-bl:{}' --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true
+        dotnet test tests/Elastic.OpenTelemetry.AotCompatibility.Tests/Elastic.OpenTelemetry.AotCompatibility.Tests.csproj \
+          -c Release --no-build --no-restore --filter "FullyQualifiedName~NuGetConsumerAotTests" \
+          '-bl:{}' --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true
+        dotnet test tests/Elastic.OpenTelemetry.BuildVerification.Tests/Elastic.OpenTelemetry.BuildVerification.Tests.csproj \
+          -c Release --no-build --no-restore --filter "FullyQualifiedName~HttpCapturePackagingTests" \
+          '-bl:{}' --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true

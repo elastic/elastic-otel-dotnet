@@ -40,7 +40,15 @@ internal static class SignalBuilder
 	private static readonly ConditionalWeakTable<object, BuilderState> BuilderStateTable = new();
 #pragma warning restore IDE0028 // Simplify collection initialization
 
-	private static readonly Lock Lock = new();
+	// Serializes configuration of one builder instance only (the check-then-add on BuilderStateTable). It is deliberately
+	// not global: configuration runs bootstrap and user callbacks while it is held, and a global lock would let unrelated
+	// builders, or runtime callbacks such as DiagnosticListener discovery, form lock-order cycles through it.
+	// Lock hierarchy: this per-builder lock may take ElasticOpenTelemetry.Lock, which must remain a leaf.
+#pragma warning disable IDE0028 // Simplify collection initialization
+	private static readonly ConditionalWeakTable<object, Lock> BuilderLocks = new();
+#pragma warning restore IDE0028 // Simplify collection initialization
+
+	private static Lock GetBuilderLock(object builder) => BuilderLocks.GetValue(builder, static _ => new Lock());
 
 	/// <summary>
 	/// Returns the most relevant <see cref="ILogger"/> for builder extension methods to use.
@@ -129,8 +137,10 @@ internal static class SignalBuilder
 			}
 		}
 
+		ElasticOpenTelemetryComponents? newlyConfiguredComponents = null;
+
 		// This should not be a hot path, so locking here is reasonable.
-		using (var scope = Lock.EnterScope())
+		using (var scope = GetBuilderLock(builder).EnterScope())
 		{
 			// Double check after acquiring the lock.
 			if (BuilderStateTable.TryGetValue(builder, out existingBuilderState))
@@ -165,7 +175,17 @@ internal static class SignalBuilder
 
 			components.Logger.LogStoringBuilderState(providerBuilderName, builderInstanceId);
 			BuilderStateTable.Add(builder, builderState);
+
+			newlyConfiguredComponents = components;
 		}
+
+		// The one header capture registration site for both installs: the NuGet builder extensions and the profiler plugin
+		// (through AddElasticProcessorsCore) all configure their TracerProviderBuilder here. Registration subscribes to
+		// DiagnosticListener.AllListeners, which invokes callbacks while holding a runtime-wide listener lock, so it must
+		// happen after the builder lock is released. Otherwise a listener being created concurrently with another
+		// provider's configuration can deadlock against the opposite lock order.
+		if (builder is TracerProviderBuilder)
+			newlyConfiguredComponents?.ConfigureHttpServerCapture(newlyConfiguredComponents.Logger);
 
 		return builder;
 

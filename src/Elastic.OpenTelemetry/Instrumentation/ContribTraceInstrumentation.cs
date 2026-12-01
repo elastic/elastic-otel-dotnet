@@ -15,15 +15,7 @@ internal static class ContribTraceInstrumentation
 	// an object alive for the lifetime of the application.
 	public static InstrumentationAssemblyInfo[] GetReflectionInstrumentationAssemblies() =>
 	[
-		new()
-		{
-			Name = "AspNet",
-			AssemblyName = "OpenTelemetry.Instrumentation.AspNet",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
-			InstrumentationMethod = "AddAspNetInstrumentation"
-		},
-
-		// NOTE: We don't add ASP.NET Core here as we special-case it and handle it manually
+		// NOTE: We don't add ASP.NET or ASP.NET Core here as we special-case them and handle them manually
 
 		new()
 		{

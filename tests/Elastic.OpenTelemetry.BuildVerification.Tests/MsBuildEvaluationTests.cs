@@ -86,6 +86,30 @@ public class MsBuildEvaluationTests
 		Assert.DoesNotContain(projectRefs, item => item.Contains("OpAmp"));
 	}
 
+	/// <summary>
+	/// HTTP header capture reaches ASP.NET Core through unsafe accessors, so no target of the shipped projects may
+	/// reference the ASP.NET Core shared framework.
+	/// </summary>
+	[Theory]
+	[InlineData(ElasticOTelProject, "netstandard2.0")]
+	[InlineData(ElasticOTelProject, "netstandard2.1")]
+	[InlineData(ElasticOTelProject, "net462")]
+	[InlineData(ElasticOTelProject, "net10.0")]
+	[InlineData(ElasticOTelProject, "net11.0")]
+	[InlineData(CoreProject, "net10.0")]
+	[InlineData(CoreProject, "net11.0")]
+	[InlineData(AutoInstrumentationProject, "net462")]
+	[InlineData(AutoInstrumentationProject, "net10.0")]
+	public async Task ShippedProjects_HaveNoAspNetCoreFrameworkReference(string project, string tfm)
+	{
+		var frameworkReferences = await DotNetHelper.EvaluateItemsAsync(
+			project,
+			"FrameworkReference",
+			new() { ["TargetFramework"] = tfm });
+
+		Assert.DoesNotContain(frameworkReferences, item => item.Contains("Microsoft.AspNetCore.App"));
+	}
+
 	// ── AutoInstrumentation — NuGet (no BuildingForZipDistribution) ───────
 
 	[Theory]
