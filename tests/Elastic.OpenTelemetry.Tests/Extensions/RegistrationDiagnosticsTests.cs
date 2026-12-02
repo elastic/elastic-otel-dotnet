@@ -89,7 +89,7 @@ public class RegistrationDiagnosticsTests
 	}
 
 	[Fact]
-	public void EntryLine_ToleratesNulls_SoThatDiagnosticsCanNeverBeTheReasonACallFails() => 
+	public void EntryLine_ToleratesNulls_SoThatDiagnosticsCanNeverBeTheReasonACallFails() =>
 		Assert.Equal("Callee invoked on builder with object hash '0'.",
 			RegistrationDiagnostics<TracerProviderBuilder>.EntryLine("Callee", null!, null));
 }

@@ -52,7 +52,7 @@ public class PublicApiNullArgumentTests
 					(string)row[0], (string)row[1], (string)row[2], (int)row[3], (bool)row[4]));
 
 			File.WriteAllText(Path.Combine(childDirectory, completedFileName), string.Empty);
-	
+
 			return;
 		}
 
