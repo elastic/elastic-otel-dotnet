@@ -89,6 +89,10 @@
       "eventName": "DeferredOtlpExporter"
     },
     {
+      "eventId": 29,
+      "eventName": "OptionsDifferFromThoseInUse"
+    },
+    {
       "eventId": 30,
       "eventName": "LocatedInstrumentationAssembly"
     },

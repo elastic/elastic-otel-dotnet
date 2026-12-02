@@ -101,6 +101,11 @@ internal static partial class LoggerMessages
 	[LoggerMessage(EventId = 28, EventName = "DeferredOtlpExporter", Level = LogLevel.Debug, Message = "Deferred adding OTLP exporter on {ProviderBuilderType} (instance:{BuilderInstanceId}).")]
 	public static partial void LogDeferredOtlpExporter(this ILogger logger, string providerBuilderType, string builderInstanceId);
 
+	[LoggerMessage(EventId = 29, EventName = "OptionsDifferFromThoseInUse", Level = LogLevel.Warning, Message = "The {ProviderBuilderType} (instance:{BuilderInstanceId}) " +
+		"was configured with options that differ from the options already in use. The options of the first call apply, so the options of this call are ignored. " +
+		"The user-provided configuration callback of this call, if any, still runs.")]
+	public static partial void LogOptionsDifferFromThoseInUse(this ILogger logger, string providerBuilderType, string builderInstanceId);
+
 
 
 	[LoggerMessage(EventId = 30, EventName = "LocatedInstrumentationAssembly", Level = LogLevel.Debug, Message = "Located {AssemblyFilename} in {Path}.")]
