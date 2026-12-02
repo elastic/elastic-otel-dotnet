@@ -33,19 +33,9 @@ namespace OpenTelemetry;
 /// </summary>
 public static class MeterProviderBuilderExtensions
 {
-	// We define these statically for now. One important caveat is that if we add/modify methods, we need to update these accordingly.
-	// Since we don't expect to change the public API very often, this is an acceptable trade-off to avoid calculating this at runtime.
-	// We could consider a source generator to produce these automatically in the future if needed for all public methods in this class.
-	// These are used for diagnostics/logging purposes only.
+	// Captures the calling overload for diagnostics and creates its builder options.
+	private static readonly RegistrationDiagnostics<MeterProviderBuilder> Diagnostics = new(typeof(MeterProviderBuilderExtensions));
 	private static readonly string ClassName = typeof(MeterProviderBuilderExtensions).FullName ?? nameof(MeterProviderBuilderExtensions);
-	private static readonly string WithElasticDefaultsMethodNoArgs = $"{ClassName}.{nameof(WithElasticDefaults)}(this MeterProviderBuilder builder)";
-	private static readonly string WithElasticDefaultsMethodWithConfigureBuilderAction = $"{ClassName}.{nameof(WithElasticDefaults)}(this MeterProviderBuilder builder, Action<MeterProviderBuilder> configureBuilder)";
-	private static readonly string WithElasticDefaultsMethodWithOptions = $"{ClassName}.{nameof(WithElasticDefaults)}(this MeterProviderBuilder builder, ElasticOpenTelemetryOptions options)";
-	private static readonly string WithElasticDefaultsMethodWithOptionsAndConfigureBuilderAction = $"{ClassName}.{nameof(WithElasticDefaults)}" +
-		"(this MeterProviderBuilder builder, ElasticOpenTelemetryOptions options, Action<MeterProviderBuilder> configureBuilder)";
-	private static readonly string WithElasticDefaultsMethodWithIConfiguration = $"{ClassName}.{nameof(WithElasticDefaults)}(this MeterProviderBuilder builder, IConfiguration configuration)";
-	private static readonly string WithElasticDefaultsMethodWithIConfigurationAndConfigureBuilderAction = $"{ClassName}.{nameof(WithElasticDefaults)}" +
-		"(this MeterProviderBuilder builder, IConfiguration configuration, Action<MeterProviderBuilder> configureBuilder)";
 
 	/// <summary>
 	/// Used to track the number of times any variation of `WithElasticDefaults` is invoked by consuming
@@ -101,20 +91,9 @@ public static class MeterProviderBuilderExtensions
 	/// </returns>
 	public static MeterProviderBuilder WithElasticDefaults(this MeterProviderBuilder builder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodNoArgs} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			CalleeName = WithElasticDefaultsMethodNoArgs
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<MeterProviderBuilder>(builder);
 
 		return WithElasticDefaultsCore(builder, null, null, null, builderOptions);
 	}
@@ -161,25 +140,10 @@ public static class MeterProviderBuilderExtensions
 	/// </returns>
 	public static MeterProviderBuilder WithElasticDefaults(this MeterProviderBuilder builder, Action<MeterProviderBuilder> configureBuilder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithConfigureBuilderAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configureBuilder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configureBuilder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configureBuilder is null)
-			throw new ArgumentNullException(nameof(configureBuilder));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configureBuilder,
-			CalleeName = WithElasticDefaultsMethodWithConfigureBuilderAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configureBuilder);
 
 		return WithElasticDefaultsCore(builder, null, null, null, builderOptions);
 	}
@@ -231,25 +195,10 @@ public static class MeterProviderBuilderExtensions
 	/// </returns>
 	public static MeterProviderBuilder WithElasticDefaults(this MeterProviderBuilder builder, ElasticOpenTelemetryOptions options)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithOptions} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'." +
-				$"{Environment.NewLine}    Invoked with `{nameof(ElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(options);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(options);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			CalleeName = WithElasticDefaultsMethodWithOptions
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<MeterProviderBuilder>(builder, options);
 
 		return WithElasticDefaultsCore(builder, new(options), null, null, builderOptions);
 	}
@@ -266,30 +215,11 @@ public static class MeterProviderBuilderExtensions
 	public static MeterProviderBuilder WithElasticDefaults(this MeterProviderBuilder builder,
 		ElasticOpenTelemetryOptions options, Action<MeterProviderBuilder> configureBuilder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithOptionsAndConfigureBuilderAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'." +
-				$"{Environment.NewLine}    Invoked with `{nameof(ElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(options);
+		Guard.ThrowIfNull(configureBuilder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(options);
-		ArgumentNullException.ThrowIfNull(configureBuilder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-
-		if (configureBuilder is null)
-			throw new ArgumentNullException(nameof(configureBuilder));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configureBuilder,
-			CalleeName = WithElasticDefaultsMethodWithOptionsAndConfigureBuilderAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, options, configureBuilder);
 
 		return WithElasticDefaultsCore(builder, new(options), null, null, builderOptions);
 	}
@@ -342,24 +272,10 @@ public static class MeterProviderBuilderExtensions
 	/// </returns>
 	public static MeterProviderBuilder WithElasticDefaults(this MeterProviderBuilder builder, IConfiguration configuration)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithIConfiguration} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			CalleeName = WithElasticDefaultsMethodWithIConfiguration
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<MeterProviderBuilder>(builder, configuration);
 
 		return WithElasticDefaultsCore(builder, new(configuration), null, null, builderOptions);
 	}
@@ -376,29 +292,11 @@ public static class MeterProviderBuilderExtensions
 	public static MeterProviderBuilder WithElasticDefaults(this MeterProviderBuilder builder,
 		IConfiguration configuration, Action<MeterProviderBuilder> configureBuilder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithIConfigurationAndConfigureBuilderAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
+		Guard.ThrowIfNull(configureBuilder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(configureBuilder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-
-		if (configureBuilder is null)
-			throw new ArgumentNullException(nameof(configureBuilder));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configureBuilder,
-			CalleeName = WithElasticDefaultsMethodWithIConfigurationAndConfigureBuilderAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configuration, configureBuilder);
 
 		return WithElasticDefaultsCore(builder, new(configuration), null, null, builderOptions);
 	}

@@ -12,6 +12,7 @@ using Xunit.Abstractions;
 
 namespace Elastic.OpenTelemetry.Tests;
 
+[Collection("CompositeLoggerSingleton")]
 public partial class LoggingTests(ITestOutputHelper output)
 {
 	private readonly ITestOutputHelper _output = output;
