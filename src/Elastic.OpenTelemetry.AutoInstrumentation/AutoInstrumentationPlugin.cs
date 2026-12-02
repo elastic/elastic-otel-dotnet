@@ -6,6 +6,10 @@ using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
 using Elastic.OpenTelemetry.Exporters;
+#if NETFRAMEWORK
+using Elastic.OpenTelemetry.Instrumentation.Http;
+using OpenTelemetry.Instrumentation.AspNet;
+#endif
 using Elastic.OpenTelemetry.Resources;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
@@ -33,9 +37,12 @@ public class AutoInstrumentationPlugin :
 	IConfigureMetricsOptions<MetricReaderOptions>,
 	IConfigureLogsOptions<OtlpExporterOptions>,
 	IConfigureLogsOptions<OpenTelemetryLoggerOptions>
+#if NETFRAMEWORK
+	, IConfigureTracesOptions<AspNetTraceInstrumentationOptions>
+#endif
 {
 	// NOTE: We don't use nameof + string interpolation for the bootstrap log messages.
-	// This avoids cluttering the code with a check to see if bootstrap logging is enabled before the log message.
+	// This avoids cluttering the bootstrap failure path with a check to see if bootstrap logging is enabled.
 	// This class will change rarely so the risk of renaming issues is low.
 
 	private static readonly ElasticOpenTelemetryComponents Components;
@@ -46,7 +53,7 @@ public class AutoInstrumentationPlugin :
 		{
 			BootstrapLogger.LogWithStackTrace("AutoInstrumentationPlugin: Initializing via static constructor");
 			Components = ElasticOpenTelemetry.Bootstrap(SdkActivationMethod.AutoInstrumentation, new(), null);
-			BootstrapLogger.Log("AutoInstrumentationPlugin: Static constructor completed successfully");
+			Components.Logger.LogDebug("AutoInstrumentationPlugin: Static constructor completed successfully");
 		}
 		catch (Exception ex)
 		{
@@ -64,19 +71,19 @@ public class AutoInstrumentationPlugin :
 
 	/// <inheritdoc />
 	public void Initializing() =>
-		BootstrapLogger.Log("AutoInstrumentationPlugin: Initializing invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: Initializing invoked");
 
 	/// <inheritdoc />
 	public void Initialized() =>
-		BootstrapLogger.Log("AutoInstrumentationPlugin: Initialized invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: Initialized invoked");
 
 	/// <inheritdoc />
 	public void TracerProviderInitialized(TracerProvider tracerProvider) =>
-		BootstrapLogger.Log("AutoInstrumentationPlugin: TracerProviderInitialized invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: TracerProviderInitialized invoked");
 
 	/// <inheritdoc />
 	public void MeterProviderInitialized(MeterProvider meterProvider) =>
-		BootstrapLogger.Log("AutoInstrumentationPlugin: MeterProviderInitialized invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: MeterProviderInitialized invoked");
 
 	/// <summary>
 	/// Configure Resource Builder for Logs, Metrics and Traces
@@ -85,7 +92,7 @@ public class AutoInstrumentationPlugin :
 	/// <returns>Returns <see cref="ResourceBuilder"/> for chaining.</returns>
 	public ResourceBuilder ConfigureResource(ResourceBuilder builder)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: ConfigureResource invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: ConfigureResource invoked");
 		builder.WithElasticDefaultsCore(Components, null, null);
 		return builder;
 	}
@@ -95,8 +102,8 @@ public class AutoInstrumentationPlugin :
 	/// </summary>
 	public TracerProviderBuilder BeforeConfigureTracerProvider(TracerProviderBuilder builder)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: BeforeConfigureTracerProvider invoked");
 		var logger = Components.Logger;
+		logger.LogDebug("AutoInstrumentationPlugin: BeforeConfigureTracerProvider invoked");
 
 		try
 		{
@@ -133,9 +140,51 @@ public class AutoInstrumentationPlugin :
 	/// <param name="options">Otlp options.</param>
 	public void ConfigureTracesOptions(OtlpExporterOptions options)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: ConfigureTracesOptions(OtlpExporterOptions) invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: ConfigureTracesOptions(OtlpExporterOptions) invoked");
 		ConfigureOtlpExporter(options, "traces");
 	}
+
+#if NETFRAMEWORK
+	/// <summary>
+	/// Chains the Elastic HTTP header capture enrichers onto the ASP.NET trace instrumentation options.
+	/// </summary>
+	/// <remarks>
+	/// The auto-instrumentation assigns its own header enrichers before invoking this hook, so they always run
+	/// first. The options are left untouched unless header capture is configured or OpAMP is enabled.
+	/// </remarks>
+	/// <param name="options">ASP.NET trace instrumentation options.</param>
+	public void ConfigureTracesOptions(AspNetTraceInstrumentationOptions options)
+	{
+		var logger = Components.Logger;
+		logger.LogDebug("AutoInstrumentationPlugin: ConfigureTracesOptions(AspNetTraceInstrumentationOptions) invoked");
+
+		try
+		{
+			if (!Components.ShouldRegisterHttpServerCapture())
+				return;
+
+			var priorRequestEnricher = options.EnrichWithHttpRequest;
+			var priorResponseEnricher = options.EnrichWithHttpResponse;
+
+			options.EnrichWithHttpRequest = AspNetHttpCapture.CreateRequestEnricher(Components.HttpServerCapture, logger, priorRequestEnricher);
+			options.EnrichWithHttpResponse = AspNetHttpCapture.CreateResponseEnricher(Components.HttpServerCapture, logger, priorResponseEnricher,
+				AspNetHttpCapture.UsingIntegratedPipeline);
+
+			logger.LogAspNetHeaderCaptureDelegatesInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
+		}
+		catch (Exception ex)
+		{
+			try
+			{
+				logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex);
+			}
+			catch
+			{
+				// Diagnostics must never fail options configuration.
+			}
+		}
+	}
+#endif
 
 	/// <summary>
 	/// Configure metrics OTLP exporter options
@@ -143,7 +192,7 @@ public class AutoInstrumentationPlugin :
 	/// <param name="options">Otlp options</param>
 	public void ConfigureMetricsOptions(OtlpExporterOptions options)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: ConfigureMetricsOptions(OtlpExporterOptions) invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: ConfigureMetricsOptions(OtlpExporterOptions) invoked");
 		ConfigureOtlpExporter(options, "metrics");
 	}
 
@@ -153,8 +202,8 @@ public class AutoInstrumentationPlugin :
 	/// <param name="options">Otlp options</param>
 	public void ConfigureMetricsOptions(MetricReaderOptions options)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: ConfigureMetricsOptions(MetricReaderOptions) invoked");
 		var logger = Components.Logger;
+		logger.LogDebug("AutoInstrumentationPlugin: ConfigureMetricsOptions(MetricReaderOptions) invoked");
 		options.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
 		logger.LogInformation("Configured Elastic Distribution of OpenTelemetry .NET defaults for metrics auto-instrumentation.");
 	}
@@ -165,7 +214,7 @@ public class AutoInstrumentationPlugin :
 	/// <param name="options">Otlp options.</param>
 	public void ConfigureLogsOptions(OtlpExporterOptions options)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: ConfigureLogsOptions(OtlpExporterOptions) invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: ConfigureLogsOptions(OtlpExporterOptions) invoked");
 		ConfigureOtlpExporter(options, "logs");
 	}
 
@@ -174,7 +223,7 @@ public class AutoInstrumentationPlugin :
 	/// </summary>
 	public void ConfigureLogsOptions(OpenTelemetryLoggerOptions options)
 	{
-		BootstrapLogger.Log("AutoInstrumentationPlugin: ConfigureLogsOptions(OpenTelemetryLoggerOptions) invoked");
+		Components.Logger.LogDebug("AutoInstrumentationPlugin: ConfigureLogsOptions(OpenTelemetryLoggerOptions) invoked");
 		options.WithElasticDefaults(Components.Logger);
 	}
 

@@ -1,0 +1,32 @@
+<!--
+  NuGetConsumer.Aot.Net10: a non-web console application that consumes the packed Elastic.OpenTelemetry package
+  and is published trimmed and as native AOT by the AOT compatibility tests. It verifies that configuring HTTP
+  header capture in a non-web process neither loads ASP.NET Core assemblies nor fails on their absence.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <MinVerSkip>true</MinVerSkip>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Opt out of central package management: this app consumes EDOT from a local feed at test time. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="MinVer" />
+  </ItemGroup>
+
+  <!-- The test passes -p:ElasticOtelVersion to consume the packed .nupkg; a solution build uses the project. -->
+  <ItemGroup Condition="'$(ElasticOtelVersion)' != ''">
+    <PackageReference Include="Elastic.OpenTelemetry" Version="$(ElasticOtelVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ElasticOtelVersion)' == ''">
+    <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
+  </ItemGroup>
+
+</Project>

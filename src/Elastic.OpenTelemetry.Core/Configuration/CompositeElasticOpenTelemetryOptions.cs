@@ -9,6 +9,7 @@ using Elastic.OpenTelemetry.Configuration.Instrumentations;
 using Elastic.OpenTelemetry.Configuration.Parsers;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
+using Elastic.OpenTelemetry.Instrumentation.Http;
 using Elastic.OpenTelemetry.SemanticConventions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -45,8 +46,13 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 		nameof(SkipOtlpExporter),
 		nameof(SkipInstrumentationAssemblyScanning),
 		nameof(OpAmpEndpoint),
-		nameof(OpAmpHeaders)
+		nameof(OpAmpHeaders),
+		HttpServerCaptureRequestHeadersKey,
+		HttpServerCaptureResponseHeadersKey
 	];
+
+	internal const string HttpServerCaptureRequestHeadersKey = "HttpServer:CaptureRequestHeaders";
+	internal const string HttpServerCaptureResponseHeadersKey = "HttpServer:CaptureResponseHeaders";
 
 	internal static CompositeElasticOpenTelemetryOptions DefaultOptions = new();
 
@@ -66,6 +72,13 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 	private readonly ConfigCell<LogInstrumentations> _logging = new(nameof(Logging), LogInstrumentations.All);
 	private readonly ConfigCell<string?> _resourceAttributes = new(nameof(ResourceAttributes), null);
 	private readonly ConfigCell<string?> _serviceName = new(nameof(ServiceName), null);
+	private readonly ConfigCell<string[]?> _httpServerCaptureRequestHeaders = new(HttpServerCaptureRequestHeadersKey, null);
+	private readonly ConfigCell<string[]?> _httpServerCaptureResponseHeaders = new(HttpServerCaptureResponseHeadersKey, null);
+
+	// Parser diagnostics are collected during construction, before any logger is active, and emitted once by
+	// EmitDeferredParsingDiagnostics after bootstrap has resolved the components logger.
+	private readonly List<ConfigParsingDiagnostic> _deferredParsingDiagnostics = [];
+	private int _deferredParsingDiagnosticsEmitted;
 
 	private readonly IDictionary _environmentVariables;
 	private readonly IConfiguration? _configuration;
@@ -119,6 +132,10 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 		SetFromEnvironment(ELASTIC_OTEL_OPAMP_HEADERS, _opAmpHeaders, StringParser);
 		SetFromEnvironment(OTEL_RESOURCE_ATTRIBUTES, _resourceAttributes, StringParser);
 		SetFromEnvironment(OTEL_SERVICE_NAME, _serviceName, StringParser);
+		SetFromEnvironment(ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS, _httpServerCaptureRequestHeaders,
+			s => HeaderNameListParser(s, HttpServerCaptureRequestHeadersKey, ConfigSource.Environment, _deferredParsingDiagnostics));
+		SetFromEnvironment(ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS, _httpServerCaptureResponseHeaders,
+			s => HeaderNameListParser(s, HttpServerCaptureResponseHeadersKey, ConfigSource.Environment, _deferredParsingDiagnostics));
 
 		var parser = new EnvironmentParser(_environmentVariables);
 		parser.ParseInstrumentationVariables(_signals, _tracing, _metrics, _logging);
@@ -323,6 +340,34 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 	internal string? ServiceVersion { get; private set; }
 
 	/// <summary>
+	/// The effective normalised request header names to capture; <c>null</c> when no source set the value.
+	/// </summary>
+	internal string[]? HttpServerCaptureRequestHeaders => _httpServerCaptureRequestHeaders.Value;
+
+	/// <summary>
+	/// The effective normalised response header names to capture; <c>null</c> when no source set the value.
+	/// </summary>
+	internal string[]? HttpServerCaptureResponseHeaders => _httpServerCaptureResponseHeaders.Value;
+
+	/// <summary>
+	/// Diagnostics recorded while parsing this instance's sources.
+	/// </summary>
+	internal IReadOnlyList<ConfigParsingDiagnostic> DeferredParsingDiagnostics => _deferredParsingDiagnostics;
+
+	/// <summary>
+	/// Emits the diagnostics recorded while parsing this instance's sources. Only the first call logs; later calls,
+	/// including from a bootstrap that reuses existing components, do nothing.
+	/// </summary>
+	internal void EmitDeferredParsingDiagnostics(ILogger logger)
+	{
+		if (Interlocked.Exchange(ref _deferredParsingDiagnosticsEmitted, 1) != 0)
+			return;
+
+		foreach (var diagnostic in _deferredParsingDiagnostics)
+			diagnostic.Emit(logger);
+	}
+
+	/// <summary>
 	/// The configured service name or, once <see cref="ResolveOpAmpServiceIdentity"/> has run,
 	/// the name resolved from <see cref="ResourceAttributes"/>.
 	/// </summary>
@@ -447,6 +492,8 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 			   OpAmpHeaders == other.OpAmpHeaders &&
 			   _serviceName.Value == other._serviceName.Value &&
 			   ResourceAttributes == other.ResourceAttributes &&
+			   HeaderNameNormalizer.ListEquals(_httpServerCaptureRequestHeaders.LocalValue, other._httpServerCaptureRequestHeaders.LocalValue) &&
+			   HeaderNameNormalizer.ListEquals(_httpServerCaptureResponseHeaders.LocalValue, other._httpServerCaptureResponseHeaders.LocalValue) &&
 			   ReferenceEquals(AdditionalLogger, other.AdditionalLogger);
 	}
 
@@ -466,12 +513,17 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 			^ (OpAmpHeaders?.GetHashCode() ?? 0)
 			^ (_serviceName.Value?.GetHashCode() ?? 0)
 			^ (ResourceAttributes?.GetHashCode() ?? 0)
-			^ (AdditionalLogger?.GetHashCode() ?? 0);
+			^ (AdditionalLogger?.GetHashCode() ?? 0)
+			^ HeaderNameNormalizer.ListHashCode(_httpServerCaptureRequestHeaders.LocalValue)
+			^ (HeaderNameNormalizer.ListHashCode(_httpServerCaptureResponseHeaders.LocalValue) * 397);
 #else
 		var hash1 = HashCode.Combine(LogDirectory, LocalLogLevel, LocalLogTargets, SkipOtlpExporter);
 		var hash2 = HashCode.Combine(Signals, Tracing, Metrics, Logging, AdditionalLogger);
 		var hash3 = HashCode.Combine(SkipInstrumentationAssemblyScanning, OpAmpEndpoint, OpAmpHeaders, ResourceAttributes, _serviceName.Value);
-		return HashCode.Combine(hash1, hash2, hash3);
+		var hash4 = HashCode.Combine(
+			HeaderNameNormalizer.ListHashCode(_httpServerCaptureRequestHeaders.LocalValue),
+			HeaderNameNormalizer.ListHashCode(_httpServerCaptureResponseHeaders.LocalValue));
+		return HashCode.Combine(hash1, hash2, hash3, hash4);
 #endif
 	}
 
@@ -488,6 +540,8 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 		parser.ParseResourceAttributes(_resourceAttributes);
 		parser.ParseServiceName(_serviceName);
 		parser.ParseOpAmpHeaders(_opAmpHeaders);
+		parser.ParseHeaderNameList(_httpServerCaptureRequestHeaders, _deferredParsingDiagnostics);
+		parser.ParseHeaderNameList(_httpServerCaptureResponseHeaders, _deferredParsingDiagnostics);
 
 		if (BootstrapLogger.IsEnabled)
 			BootstrapLogger.Log($"{nameof(CompositeElasticOpenTelemetryOptions)}: Configuration binding from IConfiguration completed.");
@@ -519,6 +573,14 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 
 		if (options.OpAmpClientOptions.Headers is not null)
 			_opAmpHeaders.AssignFromOptions(options.OpAmpClientOptions.Headers);
+
+		if (options.HttpServer?.CaptureRequestHeaders is { } requestHeaders)
+			_httpServerCaptureRequestHeaders.AssignFromOptions(
+				HeaderNameNormalizer.Normalize(requestHeaders, HttpServerCaptureRequestHeadersKey, ConfigSource.Options, _deferredParsingDiagnostics));
+
+		if (options.HttpServer?.CaptureResponseHeaders is { } responseHeaders)
+			_httpServerCaptureResponseHeaders.AssignFromOptions(
+				HeaderNameNormalizer.Normalize(responseHeaders, HttpServerCaptureResponseHeadersKey, ConfigSource.Options, _deferredParsingDiagnostics));
 
 		AdditionalLogger = options.AdditionalLogger ?? options.AdditionalLoggerFactory?.CreateElasticLogger();
 
@@ -569,6 +631,9 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 
 	internal void LogConfigSources(ILogger logger)
 	{
+		if (!logger.IsEnabled(LogLevel.Information))
+			return;
+
 		LogConfig(logger, _logTargets);
 		LogConfig(logger, _logDirectory);
 		LogConfig(logger, _logLevel);
@@ -586,6 +651,30 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 		LogConfig(logger, _resourceAttributes);
 		LogConfig(logger, _serviceName);
 
+		LogHeaderListConfig(logger, _httpServerCaptureRequestHeaders);
+		LogHeaderListConfig(logger, _httpServerCaptureResponseHeaders);
+
+		static void LogHeaderListConfig(ILogger logger, ConfigCell<string[]?> cell)
+		{
+			// ConfigCell.ToString would format the array as "System.String[]", so format the list explicitly.
+			var (value, source) = cell.Snapshot();
+
+			var formatted = value is null
+				? "<null>"
+				: $"[{HttpServerCaptureSettings.FormatNames(value)}]";
+
+			if (source == ConfigSource.Default)
+			{
+				if (logger.IsEnabled(LogLevel.Debug))
+					logger.LogDebug("Configured value for {Configuration}", $"{cell.Key}: '{formatted}' from [{source}]");
+			}
+			else
+			{
+				if (logger.IsEnabled(LogLevel.Information))
+					logger.LogInformation("Configured value for {Configuration}", $"{cell.Key}: '{formatted}' from [{source}]");
+			}
+		}
+
 		static void LogConfig<T>(ILogger logger, ConfigCell<T> cell)
 		{
 			// Use a single snapshot so the Default check and the logged message are consistent
@@ -593,15 +682,21 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 
 			// To reduce noise, we log as info only if not default, otherwise, log as debug
 			if (source == ConfigSource.Default)
-				logger.LogDebug("Configured value for {Configuration}", cell);
+			{
+				if (logger.IsEnabled(LogLevel.Debug))
+					logger.LogDebug("Configured value for {Configuration}", cell);
+			}
 			else
-				logger.LogInformation("Configured value for {Configuration}", cell);
+			{
+				if (logger.IsEnabled(LogLevel.Information))
+					logger.LogInformation("Configured value for {Configuration}", cell);
+			}
 		}
 	}
 
 	internal void LogApplicationConfigurationValues(ILogger logger)
 	{
-		if (_configuration is null)
+		if (_configuration is null || !logger.IsEnabled(LogLevel.Information))
 			return;
 
 		if (_configuration is IConfigurationRoot configRoot)
@@ -622,9 +717,7 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 						if (provider.TryGet(key, out var value) && value is not null)
 						{
 							value = RedactIfSensitive(key, value);
-
-							if (logger.IsEnabled(LogLevel.Information))
-								logger.LogInformation("IConfiguration [{providerName}] '{Key}' = '{Value}'", providerName, key, value);
+							logger.LogInformation("IConfiguration [{providerName}] '{Key}' = '{Value}'", providerName, key, value);
 						}
 					}
 
@@ -635,8 +728,7 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 							if (key == nameof(OpAmpHeaders))
 								value = RedactHeaderValues(value);
 
-							if (logger.IsEnabled(LogLevel.Information))
-								logger.LogInformation("IConfiguration [{providerName}] '{Key}' = '{Value}'", providerName, key, value);
+							logger.LogInformation("IConfiguration [{providerName}] '{Key}' = '{Value}'", providerName, key, value);
 						}
 					}
 				}

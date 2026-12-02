@@ -56,6 +56,16 @@ let private unitTestProject =
         TfmArgs = []
     }
 
+// ASP.NET (.NET Framework) tests target net462 only, so they run on Windows only.
+let private netFrameworkUnitTestProject =
+    {
+        Path = "tests/Elastic.OpenTelemetry.NetFramework.Tests/Elastic.OpenTelemetry.NetFramework.Tests.csproj"
+        TfmArgs = []
+    }
+
+let private unitTestProjects =
+    if OS.Current = Windows then [ unitTestProject; netFrameworkUnitTestProject ] else [ unitTestProject ]
+
 let private buildVerificationTestProject =
     {
         Path = "tests/Elastic.OpenTelemetry.BuildVerification.Tests/Elastic.OpenTelemetry.BuildVerification.Tests.csproj"
@@ -83,12 +93,12 @@ let private openTelemetryIntegrationTestProject =
 let private getTestProjects suite =
     match suite with
     | All ->
-        [ unitTestProject
-          buildVerificationTestProject
-          aotCompatibilityTestProject
-          autoInstrumentationIntegrationTestProject
-          openTelemetryIntegrationTestProject ]
-    | Unit -> [unitTestProject]
+        unitTestProjects
+        @ [ buildVerificationTestProject
+            aotCompatibilityTestProject
+            autoInstrumentationIntegrationTestProject
+            openTelemetryIntegrationTestProject ]
+    | Unit -> unitTestProjects
     | Integration ->
         [ autoInstrumentationIntegrationTestProject
           openTelemetryIntegrationTestProject ]

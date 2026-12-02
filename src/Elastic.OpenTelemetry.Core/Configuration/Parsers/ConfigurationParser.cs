@@ -5,6 +5,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Tracing;
 using Elastic.OpenTelemetry.Diagnostics;
+using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using static Elastic.OpenTelemetry.Configuration.Parsers.SharedParsers;
@@ -76,6 +77,30 @@ internal class ConfigurationParser
 
 	internal void ParseOpAmpHeaders(ConfigCell<string?> opAmpHeaders) =>
 		SetFromConfiguration(_configuration, opAmpHeaders, StringParser);
+
+	/// <summary>
+	/// Reads a header-name list either as an array section (each immediate child value is one entry) or as a
+	/// comma-separated scalar. When the section has children, the array form wins. A section without children and
+	/// with a null or empty value, or one of only trim characters, is not set, which also covers an empty JSON array whichever way the
+	/// provider represents it.
+	/// </summary>
+	internal void ParseHeaderNameList(ConfigCell<string[]?> cell, ICollection<ConfigParsingDiagnostic> diagnostics)
+	{
+		var section = _configuration.GetSection($"{ConfigurationSection}:{cell.Key}");
+
+		List<string?>? childValues = null;
+		foreach (var child in section.GetChildren())
+			(childValues ??= []).Add(child.Value);
+
+		var parsed = childValues is not null
+			? HeaderNameNormalizer.Normalize(childValues, cell.Key, ConfigSource.IConfiguration, diagnostics)
+			: HeaderNameListParser(section.Value, cell.Key, ConfigSource.IConfiguration, diagnostics);
+
+		if (parsed is null)
+			return;
+
+		cell.AssignFromConfiguration(parsed);
+	}
 
 	internal void ParseResourceAttributes(ConfigCell<string?> resourceAttributes)
 	{

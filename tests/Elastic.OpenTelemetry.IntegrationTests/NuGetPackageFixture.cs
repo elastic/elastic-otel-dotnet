@@ -21,6 +21,7 @@ namespace Elastic.OpenTelemetry.IntegrationTests;
 /// <para>Builds the following consumer apps:</para>
 /// <list type="bullet">
 ///   <item><b>NuGetConsumer.Net10</b> — net10.0/net11.0 hosting/DI path (AddElasticOpenTelemetry)</item>
+///   <item><b>NuGetConsumer.WebApi.Net10</b> — net10.0/net11.0 ASP.NET Core app for HTTP header capture</item>
 ///   <item><b>NuGetConsumer.Net462</b> — net462 manual builder path
 ///     (Sdk.CreateTracerProviderBuilder().WithElasticDefaults()) — represents realistic legacy
 ///     .NET Framework usage without any hosting dependency</item>
@@ -53,6 +54,18 @@ public class NuGetPackageFixture : IAsyncLifetime
 	/// no hosting dependency — representing realistic legacy .NET Framework usage.
 	/// </summary>
 	public string Net462AppPath { get; private set; } = string.Empty;
+
+	/// <summary>
+	/// Published NuGetConsumer.WebApi.Net10.dll per target framework: an ASP.NET Core consumer with a console
+	/// exporter that sends itself one request.
+	/// </summary>
+	public Dictionary<string, string> WebApps { get; } = [];
+
+	/// <summary>Whether the web consumers were published successfully.</summary>
+	public bool WebAppsReady { get; private set; }
+
+	/// <summary>Error message if the web consumers could not be published.</summary>
+	public string? WebAppsInitializationError { get; private set; }
 
 	/// <summary>The version of the packed Elastic.OpenTelemetry NuGet package.</summary>
 	public string PackageVersion { get; private set; } = string.Empty;
@@ -92,7 +105,6 @@ public class NuGetPackageFixture : IAsyncLifetime
 					"Failed to determine package version after packing. " +
 					$"Feed directory: {_feed.FeedPath}");
 			WriteFixtureLog($"[Stage 1/4] Pack completed. PackageVersion='{PackageVersion}'. FeedPath='{_feed.FeedPath}'.");
-			InvalidateGlobalCacheEntry("Elastic.OpenTelemetry", PackageVersion, WriteFixtureLog);
 
 			// 2. Write a temp nuget.config for the consumer apps' restore
 			_nugetConfigDirectory = Path.Combine(Path.GetTempPath(), $"edot-nuget-config-{Guid.NewGuid():N}");
@@ -116,6 +128,33 @@ public class NuGetPackageFixture : IAsyncLifetime
 		{
 			InitializationError = ex.ToString();
 			WriteFixtureLog($"Initialization failed at {_sw.Elapsed.TotalSeconds:F1}s: {InitializationError}");
+		}
+
+		// HTTP capture consumers have their own timeout so failures do not affect the legacy consumers.
+		if (!string.IsNullOrEmpty(PackageVersion) && configFilePath is not null)
+		{
+			try
+			{
+				using var webSetupCts = new CancellationTokenSource(SharedSetupTimeout);
+				foreach (var tfm in new[] { "net10.0", "net11.0" })
+				{
+					WebApps.Add(tfm, await PublishConsumerAppAsync(
+						solutionRoot, "NuGetConsumer.WebApi.Net10", "NuGetConsumer.WebApi.Net10.dll", tfm,
+						configFilePath, webSetupCts.Token).ConfigureAwait(false));
+				}
+
+				WebAppsReady = true;
+				WriteFixtureLog("NuGetConsumer.WebApi.Net10 published for net10.0 and net11.0.");
+			}
+			catch (Exception ex)
+			{
+				WebAppsInitializationError = ex.ToString();
+				WriteFixtureLog($"NuGetConsumer.WebApi.Net10 initialization failed: {WebAppsInitializationError}");
+			}
+		}
+		else
+		{
+			WebAppsInitializationError = $"Shared pack step failed — cannot build the web consumer.{Environment.NewLine}{InitializationError}";
 		}
 
 		// 4. Build net462 consumer app (Windows only, requires shared pack step to have succeeded)
@@ -165,7 +204,7 @@ public class NuGetPackageFixture : IAsyncLifetime
 		WriteFixtureLog($"  Restoring '{projectName}' for {targetFramework} (elapsed {_sw.Elapsed.TotalSeconds:F1}s). ConfigFile='{configFilePath}'.");
 		await RunDotnetAsync(
 			$"restore \"{consumerProjectPath}\" " +
-			$"--configfile \"{configFilePath}\" " +
+			$"--configfile \"{configFilePath}\" --packages \"{_feed.PackagesPath}\" " +
 			$"-p:TargetFramework={targetFramework} " +
 			$"{baseOutputArg} {baseIntermediateOutputArg} " +
 			$"-p:ElasticOtelVersion={PackageVersion}", ct).ConfigureAwait(false);
@@ -230,32 +269,6 @@ public class NuGetPackageFixture : IAsyncLifetime
 	}
 
 	/// <summary>
-	/// Deletes the global NuGet package cache entry for a freshly packed package so that
-	/// the restore step uses the new nupkg from the local feed rather than a cached copy
-	/// with potentially stale dependencies. Canary versions reuse the same version string
-	/// across runs (MinVer produces the same version while the git state is unchanged),
-	/// so NuGet would otherwise trust the cached nuspec and resolve old transitive versions.
-	/// </summary>
-	internal static void InvalidateGlobalCacheEntry(string packageId, string version, Action<string> log)
-	{
-		var globalPackagesPath =
-			Environment.GetEnvironmentVariable("NUGET_PACKAGES")
-			?? Path.Combine(
-				Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-				".nuget", "packages");
-
-		var cacheDir = Path.Combine(globalPackagesPath, packageId.ToLowerInvariant(), version.ToLowerInvariant());
-		if (!Directory.Exists(cacheDir))
-			return;
-
-		log($"Deleting stale global NuGet cache entry '{cacheDir}' so the freshly packed nupkg is used.");
-		try
-		{ Directory.Delete(cacheDir, recursive: true); }
-		catch (Exception ex)
-		{ log($"Warning: could not delete stale cache dir '{cacheDir}': {ex.Message}"); }
-	}
-
-	/// <summary>
 	/// Shared helper used by all integration test fixtures to run dotnet commands
 	/// with full diagnostic logging via xUnit's <see cref="IMessageSink"/>.
 	/// </summary>
@@ -273,6 +286,7 @@ public class NuGetPackageFixture : IAsyncLifetime
 	internal static async Task RunDotnetWithLoggingAsync(
 		string arguments, Action<string> log, CancellationToken cancellationToken = default)
 	{
+		arguments += " " + BinaryLog.Argument("integration");
 		var command = $"dotnet {arguments}";
 		if (cancellationToken.IsCancellationRequested)
 		{

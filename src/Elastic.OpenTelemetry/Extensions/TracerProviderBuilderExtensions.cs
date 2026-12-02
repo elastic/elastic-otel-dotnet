@@ -13,6 +13,9 @@ using Elastic.OpenTelemetry.Core.Diagnostics;
 using Elastic.OpenTelemetry.Diagnostics;
 using Elastic.OpenTelemetry.Exporters;
 using Elastic.OpenTelemetry.Instrumentation;
+#if NETFRAMEWORK
+using Elastic.OpenTelemetry.Instrumentation.Http;
+#endif
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -515,6 +518,13 @@ public static class TracerProviderBuilderExtensions
 			// This improves the UI experience as requests which cause an exception are highlighted in the UI and users can view the
 			// log generated from the span event.
 			AddAspNetCoreInstrumentation(builder, builderState);
+
+#if NETFRAMEWORK
+			// Special-cased: instrumentation registration is gated by assembly scanning, whereas EDOT's capture options
+			// configuration is independent of it so that manually registered instrumentation also captures headers.
+			AddAspNetInstrumentation(builder, builderState);
+			ConfigureAspNetHeaderCapture(builder, builderState);
+#endif
 		}
 
 		Trace.ElasticTracerProviderBuilderExtensions.AddElasticProcessorsCore(builder, builderState, null, services);
@@ -584,24 +594,11 @@ public static class TracerProviderBuilderExtensions
 				return;
 			}
 
-			Action<object> configureOptions = options =>
-			{
-				var enrichWithExceptionProperty = options.GetType().GetProperty("EnrichWithException");
-				if (enrichWithExceptionProperty is not null)
-				{
-					var enrichWithExceptionDelegate = (Action<Activity, Exception>)((activity, ex) =>
-					{
-						activity.AddException(ex);
+			// Resolved from the type loaded by name, rather than from the options instance at configure time, so that
+			// the trimmer can see which property is used and keeps its accessors when the app is trimmed.
+			var enrichWithExceptionProperty = optionsType.GetProperty("EnrichWithException", BindingFlags.Public | BindingFlags.Instance);
 
-						if (ex.Source is not null)
-						{
-							activity.SetTag("exception.source", ex.Source);
-						}
-					});
-
-					enrichWithExceptionProperty.SetValue(options, enrichWithExceptionDelegate);
-				}
-			};
+			Action<object> configureOptions = options => ConfigureExceptionEnricher(options, enrichWithExceptionProperty, logger);
 
 			var methodInfo = tracerProviderBuilderExtensionsType.GetMethod(extensionMethodName, BindingFlags.Static | BindingFlags.Public,
 				Type.DefaultBinder, [typeof(TracerProviderBuilder), typeof(Action<>).MakeGenericType(optionsType)], null);
@@ -622,4 +619,235 @@ public static class TracerProviderBuilderExtensions
 				"{InstrumentationName} on {Provider}.", assemblyName, builderTypeName);
 		}
 	}
+
+	// Failure reporting from options callbacks is itself nonthrowing: a failing logger must not fail options resolution.
+	private static void TryLogError(Action logError)
+	{
+		try
+		{
+			logError();
+		}
+		catch
+		{
+			// Intentionally ignored.
+		}
+	}
+
+	/// <summary>
+	/// Assigns the chained exception enricher to the contrib ASP.NET Core options. Runs when contrib resolves its
+	/// options, so it must never throw: a missing accessor (for example removed by trimming), an unexpected delegate
+	/// type or any other failure leaves the options unchanged.
+	/// </summary>
+	internal static void ConfigureExceptionEnricher(object options, PropertyInfo? enrichWithExceptionProperty, ILogger logger)
+	{
+		try
+		{
+			if (enrichWithExceptionProperty is null || enrichWithExceptionProperty.GetMethod is null || enrichWithExceptionProperty.SetMethod is null)
+			{
+				logger.LogDebug("Skipped configuring the ASP.NET Core exception enricher because the 'EnrichWithException' property or one " +
+					"of its accessors is not available, for example because it was removed by trimming.");
+				return;
+			}
+
+			var current = enrichWithExceptionProperty.GetValue(options);
+			if (current is not null and not Action<Activity, Exception>)
+			{
+				logger.LogDebug("Skipped configuring the ASP.NET Core exception enricher because 'EnrichWithException' has an unexpected type.");
+				return;
+			}
+
+			enrichWithExceptionProperty.SetValue(options, CreateExceptionEnricher((Action<Activity, Exception>?)current));
+		}
+		catch (Exception ex)
+		{
+			// Never let EDOT break contrib's options resolution, and so application startup.
+			TryLogError(() => logger.LogAspNetCoreExceptionEnricherConfigurationFailed(ex));
+		}
+	}
+
+	/// <summary>
+	/// Chains an exception enricher after <paramref name="prior"/>. It records the exception unless the prior delegate
+	/// adds an exception event during this invocation, and sets <c>exception.source</c> only when that tag is absent.
+	/// </summary>
+	internal static Action<Activity, Exception> CreateExceptionEnricher(Action<Activity, Exception>? prior) =>
+		(activity, exception) =>
+		{
+			var exceptionEventCount = prior is null ? 0 : CountExceptionEvents(activity);
+			prior?.Invoke(activity, exception);
+
+			if (prior is null || CountExceptionEvents(activity) == exceptionEventCount)
+				activity.AddException(exception);
+
+			if (exception.Source is not null && activity.GetTagItem("exception.source") is null)
+				activity.SetTag("exception.source", exception.Source);
+		};
+
+	private static int CountExceptionEvents(Activity activity)
+	{
+		var count = 0;
+		foreach (ref readonly var activityEvent in activity.EnumerateEvents())
+		{
+			if (activityEvent.Name == "exception")
+				count++;
+		}
+
+		return count;
+	}
+
+#if NETFRAMEWORK
+	private const string AspNetAssemblyName = "OpenTelemetry.Instrumentation.AspNet";
+	private const string AspNetOptionsTypeName = "OpenTelemetry.Instrumentation.AspNet.AspNetTraceInstrumentationOptions";
+
+	// Registers contrib ASP.NET instrumentation when assembly scanning is enabled. Capture options are configured
+	// independently by ConfigureAspNetHeaderCapture; no EDOT callback is passed to contrib here so delegates cannot be wrapped twice.
+	private static void AddAspNetInstrumentation(TracerProviderBuilder builder, BuilderState builderState)
+	{
+		if (builderState.Components.Options.SkipInstrumentationAssemblyScanning)
+			return;
+
+		var logger = builderState.Components.Logger;
+
+		const string tracerProviderBuilderExtensionsTypeName = "OpenTelemetry.Trace.AspNetInstrumentationTracerProviderBuilderExtensions";
+		const string extensionMethodName = "AddAspNetInstrumentation";
+
+		var builderTypeName = builder.GetType().Name;
+
+		try
+		{
+			var tracerProviderBuilderExtensionsType = Type.GetType($"{tracerProviderBuilderExtensionsTypeName}, {AspNetAssemblyName}");
+
+			if (tracerProviderBuilderExtensionsType is null)
+			{
+				logger.LogUnableToFindType(tracerProviderBuilderExtensionsTypeName, AspNetAssemblyName);
+				return;
+			}
+
+			var methodInfo = tracerProviderBuilderExtensionsType.GetMethod(extensionMethodName, BindingFlags.Static | BindingFlags.Public,
+				Type.DefaultBinder, [typeof(TracerProviderBuilder)], null);
+
+			if (methodInfo is null)
+			{
+				logger.LogUnableToFindMethodWarning(tracerProviderBuilderExtensionsTypeName, extensionMethodName, AspNetAssemblyName);
+				return;
+			}
+
+			methodInfo.Invoke(null, [builder]);
+
+			logger.LogAddedInstrumentationViaReflection(AspNetAssemblyName, builderTypeName, builderState.InstanceIdentifier);
+		}
+		catch (Exception ex)
+		{
+			logger.LogError(new EventId(503, "DynamicInstrumentaionFailed"), ex, "Failed to dynamically enable " +
+				"{InstrumentationName} on {Provider}.", AspNetAssemblyName, builderTypeName);
+		}
+	}
+
+	// Registers one options configurator for the contrib ASP.NET options. It neither resolves the options nor registers or
+	// activates the instrumentation: the configurator only runs when the options are resolved, normally by the instrumentation.
+	private static void ConfigureAspNetHeaderCapture(TracerProviderBuilder builder, BuilderState builderState)
+	{
+		var components = builderState.Components;
+
+		if (!components.ShouldRegisterHttpServerCapture())
+			return;
+
+		var logger = components.Logger;
+
+		try
+		{
+			var optionsType = Type.GetType($"{AspNetOptionsTypeName}, {AspNetAssemblyName}");
+
+			if (optionsType is null)
+			{
+				logger.LogUnableToFindType(AspNetOptionsTypeName, AspNetAssemblyName);
+				return;
+			}
+
+			var configureMethod = FindOptionsConfigureMethod()?.MakeGenericMethod(optionsType);
+
+			if (configureMethod is null)
+			{
+				logger.LogUnableToFindMethodWarning(typeof(OptionsServiceCollectionExtensions).FullName ?? nameof(OptionsServiceCollectionExtensions),
+					"Configure", typeof(OptionsServiceCollectionExtensions).Assembly.GetName().Name ?? "Microsoft.Extensions.Options");
+				return;
+			}
+
+			Action<object> configureOptions = options => ChainAspNetHeaderCaptureEnrichers(options, components);
+
+			builder.ConfigureServices(services =>
+			{
+				try
+				{
+					configureMethod.Invoke(null, [services, configureOptions]);
+				}
+				catch (Exception ex)
+				{
+					TryLogError(() => logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex));
+				}
+			});
+		}
+		catch (Exception ex)
+		{
+			TryLogError(() => logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex));
+		}
+	}
+
+	// Selects Configure<TOptions>(IServiceCollection, Action<TOptions>) by generic arity and both parameter shapes.
+	private static MethodInfo? FindOptionsConfigureMethod()
+	{
+		foreach (var method in typeof(OptionsServiceCollectionExtensions).GetMethods(BindingFlags.Static | BindingFlags.Public))
+		{
+			if (method.Name != "Configure" || !method.IsGenericMethodDefinition || method.GetGenericArguments().Length != 1)
+				continue;
+
+			var parameters = method.GetParameters();
+			if (parameters.Length != 2 || parameters[0].ParameterType != typeof(IServiceCollection))
+				continue;
+
+			var actionType = parameters[1].ParameterType;
+			if (actionType.IsGenericType && actionType.GetGenericTypeDefinition() == typeof(Action<>)
+				&& actionType.GetGenericArguments()[0] == method.GetGenericArguments()[0])
+				return method;
+		}
+
+		return null;
+	}
+
+	// Runs when the options are resolved. The single NuGet chaining site. Chains rather than replaces any enricher assigned by an earlier
+	// configure callback; a callback registered later that assigns an enricher replaces EDOT's unless it chains too.
+	internal static void ChainAspNetHeaderCaptureEnrichers(object options, ElasticOpenTelemetryComponents components)
+	{
+		var logger = components.Logger;
+
+		try
+		{
+			var optionsType = options.GetType();
+			var requestEnricherProperty = optionsType.GetProperty("EnrichWithHttpRequest");
+			var responseEnricherProperty = optionsType.GetProperty("EnrichWithHttpResponse");
+
+			if (requestEnricherProperty is null || responseEnricherProperty is null)
+			{
+				logger.LogUnableToFindType($"{optionsType.FullName}.EnrichWithHttpRequest/EnrichWithHttpResponse", optionsType.Assembly.FullName ?? "<unknown>");
+				return;
+			}
+
+			var priorRequestEnricher = (Action<Activity, System.Web.HttpRequestBase>?)requestEnricherProperty.GetValue(options);
+			var priorResponseEnricher = (Action<Activity, System.Web.HttpResponseBase>?)responseEnricherProperty.GetValue(options);
+
+			var requestEnricher = AspNetHttpCapture.CreateRequestEnricher(components.HttpServerCapture, logger, priorRequestEnricher);
+			var responseEnricher = AspNetHttpCapture.CreateResponseEnricher(components.HttpServerCapture, logger, priorResponseEnricher,
+				AspNetHttpCapture.UsingIntegratedPipeline);
+
+			requestEnricherProperty.SetValue(options, requestEnricher);
+			responseEnricherProperty.SetValue(options, responseEnricher);
+
+			logger.LogAspNetHeaderCaptureDelegatesInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
+		}
+		catch (Exception ex)
+		{
+			// Never let EDOT break contrib's options resolution, and so application startup.
+			TryLogError(() => logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex));
+		}
+	}
+#endif
 }
