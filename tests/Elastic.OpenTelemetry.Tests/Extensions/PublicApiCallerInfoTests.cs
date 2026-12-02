@@ -3,6 +3,8 @@
 // See the LICENSE file in the project root for more information
 
 using System.Text.RegularExpressions;
+using Elastic.OpenTelemetry.Configuration;
+using Elastic.OpenTelemetry.Core;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
@@ -29,7 +31,7 @@ public class PublicApiCallerInfoTests(ITestOutputHelper output)
 		var arguments = PublicApiOverloads.CreateArguments(overload);
 		var logger = new TestLogger(_output);
 
-		Prime(arguments[0]!, logger);
+		using var components = Prime(arguments[0]!, logger);
 		var primed = logger.Messages.Count;
 
 		Assert.Null(PublicApiOverloads.Invoke(overload, arguments));
@@ -43,7 +45,7 @@ public class PublicApiCallerInfoTests(ITestOutputHelper output)
 	/// Applies the defaults to <paramref name="receiver"/> with options that carry <paramref name="logger"/>, so
 	/// that everything logged for later calls on the same receiver can be observed.
 	/// </summary>
-	private static void Prime(object receiver, ILogger logger)
+	private static ElasticOpenTelemetryComponents Prime(object receiver, ILogger logger)
 	{
 		var options = new ElasticOpenTelemetryOptions { AdditionalLogger = logger, SkipOtlpExporter = true };
 
@@ -57,5 +59,9 @@ public class PublicApiCallerInfoTests(ITestOutputHelper output)
 			IHostApplicationBuilder builder => (object)builder.AddElasticOpenTelemetry(options),
 			_ => throw new NotSupportedException($"No priming is defined for a receiver of type '{receiver.GetType()}'.")
 		};
+
+		Assert.True(ElasticOpenTelemetry.TryGetExistingComponents(new CompositeElasticOpenTelemetryOptions(options), null, out var components));
+		Assert.NotNull(components);
+		return components;
 	}
 }
