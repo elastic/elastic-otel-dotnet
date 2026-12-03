@@ -5,7 +5,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+#if NET
 using System.Runtime.CompilerServices;
+#endif
 using Elastic.OpenTelemetry.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -15,8 +17,7 @@ internal static class LoadedAssemblyLogHelper
 {
 	// Assemblies with no independent diagnostic value — their identity is already captured by
 	// the .NET runtime version string, or they are infrastructure shims.
-	private static readonly HashSet<string> SkipByName = new(StringComparer.OrdinalIgnoreCase)
-		{ "mscorlib", "netstandard", "System.Private.CoreLib", "dotnet" };
+	private static readonly HashSet<string> SkipByName = [with(StringComparer.OrdinalIgnoreCase), "mscorlib", "netstandard", "System.Private.CoreLib", "dotnet"];
 
 	// Key: "{name}|{assemblyVersion}" — includes version so that different versions of the same
 	// library loaded into separate AssemblyLoadContexts are each captured.

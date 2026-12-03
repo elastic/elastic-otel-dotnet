@@ -4,7 +4,6 @@
 
 using System.Collections;
 using Elastic.OpenTelemetry.Instrumentation.Http;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Primitives;
 using static Elastic.OpenTelemetry.Tests.Instrumentation.HttpCaptureTestSupport;

@@ -12,10 +12,6 @@ using Microsoft.Extensions.Logging;
 using Elastic.OpenTelemetry.OpAmp;
 #endif
 
-#if NETFRAMEWORK
-using System.Net.Http;
-#endif
-
 #if USE_ISOLATED_OPAMP_CLIENT
 using System.Runtime.CompilerServices;
 #endif

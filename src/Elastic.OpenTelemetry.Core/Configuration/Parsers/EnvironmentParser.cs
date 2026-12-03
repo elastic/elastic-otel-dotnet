@@ -4,6 +4,7 @@
 
 using System.Collections;
 using Elastic.OpenTelemetry.Configuration.Instrumentations;
+using Elastic.OpenTelemetry.Diagnostics;
 using static Elastic.OpenTelemetry.Configuration.EnvironmentVariables;
 using static Elastic.OpenTelemetry.Configuration.Parsers.SharedParsers;
 
@@ -15,6 +16,31 @@ internal class EnvironmentParser(IDictionary environmentVariables)
 	{
 		var value = environmentVariables.Contains(key) ? environmentVariables[key]?.ToString() : null;
 		return value ?? string.Empty;
+	}
+
+	/// <summary>
+	/// Reads an environment variable, recording it (redacted when sensitive) in the bootstrap log.
+	/// </summary>
+	internal string Read(string key)
+	{
+		var value = GetSafeEnvironmentVariable(key);
+
+		if (BootstrapLogger.IsEnabled)
+			BootstrapLogger.Log($"{nameof(CompositeElasticOpenTelemetryOptions)}.{nameof(GetSafeEnvironmentVariable)}: Environment variable '{key}' = '{RedactIfSensitive(key, value)}'");
+
+		return value;
+	}
+
+	/// <summary>
+	/// Binds every setting that declares an environment variable.
+	/// </summary>
+	internal void Bind(ConfigCell[] cells, ICollection<ConfigParsingDiagnostic> diagnostics)
+	{
+		foreach (var cell in cells)
+		{
+			if (cell.Setting.EnvironmentVariable is { } variable)
+				cell.AssignFromText(Read(variable), ConfigSource.Environment, diagnostics);
+		}
 	}
 
 	internal (bool, HashSet<T>) EnumerateEnabled<T>(bool allEnabled, T[] available, Signals signal, Func<T, string> getter)

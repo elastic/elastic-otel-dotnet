@@ -31,6 +31,10 @@ insert_final_newline=true
 # Sort using and Import directives with System.* appearing first
 dotnet_sort_system_directives_first = true
 
+dotnet_diagnostic.IDE0001.severity = warning
+dotnet_diagnostic.IDE0005.severity = warning
+dotnet_diagnostic.IDE0028.severity = warning
+
 # Style rules
 # https://docs.microsoft.com/en-us/dotnet/fundamentals/code-analysis/style-rules/naming-rules?view=vs-2017
 

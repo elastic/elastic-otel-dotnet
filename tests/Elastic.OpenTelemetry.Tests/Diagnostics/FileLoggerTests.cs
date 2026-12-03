@@ -5,7 +5,6 @@
 using System.Text;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Diagnostics;
-using Microsoft.Extensions.Logging;
 
 namespace Elastic.OpenTelemetry.Tests;
 

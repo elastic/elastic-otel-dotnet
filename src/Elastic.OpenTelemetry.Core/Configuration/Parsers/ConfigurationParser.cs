@@ -17,7 +17,6 @@ namespace Elastic.OpenTelemetry.Configuration.Parsers;
 internal class ConfigurationParser
 {
 	private readonly IConfiguration _configuration;
-	private static readonly string ConfigurationSection = "Elastic:OpenTelemetry";
 
 	internal string? LoggingSectionLogLevel { get; }
 
@@ -34,100 +33,43 @@ internal class ConfigurationParser
 			LoggingSectionLogLevel = configuration.GetValue<string>("Logging:LogLevel:Default");
 	}
 
-	private static void SetFromConfiguration<T>(IConfiguration configuration, ConfigCell<T> cell, Func<string, T?> parser)
+	/// <summary>
+	/// Binds settings from their declared <see cref="IConfiguration"/> keys.
+	/// </summary>
+	internal void Bind(ConfigCell[] cells, ICollection<ConfigParsingDiagnostic> diagnostics)
 	{
-		var fullKey = $"{ConfigurationSection}:{cell.Key}";
-
-		var lookup = configuration.GetValue<string>(fullKey);
-		if (lookup is null)
-			return;
-
-		var parsed = parser(lookup);
-		if (parsed is null)
-			return;
-
-		cell.AssignFromConfiguration(parsed);
+		foreach (var cell in cells)
+			cell.AssignFromConfiguration(_configuration, diagnostics);
 	}
-
-	internal void ParseLogDirectory(ConfigCell<string?> logDirectory) =>
-		SetFromConfiguration(_configuration, logDirectory, StringParser);
-
-	internal void ParseLogTargets(ConfigCell<LogTargets?> logTargets) =>
-		SetFromConfiguration(_configuration, logTargets, LogTargetsParser);
-
-	internal void ParseLogLevel(ConfigCell<LogLevel?> logLevel)
-	{
-		SetFromConfiguration(_configuration, logLevel, LogLevelParser);
-
-		if (!string.IsNullOrEmpty(LoggingSectionLogLevel) && logLevel.Snapshot().Source == ConfigSource.Default)
-		{
-			var level = LogLevelHelpers.ToLogLevel(LoggingSectionLogLevel!);
-			logLevel.AssignFromConfiguration(level);
-		}
-	}
-
-	public void ParseSkipOtlpExporter(ConfigCell<bool?> skipOtlpExporter) =>
-		SetFromConfiguration(_configuration, skipOtlpExporter, BoolParser);
-
-	public void ParseSkipInstrumentationAssemblyScanning(ConfigCell<bool?> skipInstrumentationAssemblyScanning) =>
-		SetFromConfiguration(_configuration, skipInstrumentationAssemblyScanning, BoolParser);
-
-	internal void ParseOpAmpEndpoint(ConfigCell<string?> opAmpEndpoint) =>
-		SetFromConfiguration(_configuration, opAmpEndpoint, StringParser);
-
-	internal void ParseOpAmpHeaders(ConfigCell<string?> opAmpHeaders) =>
-		SetFromConfiguration(_configuration, opAmpHeaders, StringParser);
 
 	/// <summary>
-	/// Reads a header-name list either as an array section (each immediate child value is one entry) or as a
-	/// comma-separated scalar. When the section has children, the array form wins. A section without children and
-	/// with a null or empty value, or one of only trim characters, is not set, which also covers an empty JSON array whichever way the
-	/// provider represents it.
+	/// Reads a header-name list as an array or comma-separated scalar, preferring the array when both exist.
+	/// Returns <see langword="null"/> for an unset value or empty array.
 	/// </summary>
-	internal void ParseHeaderNameList(ConfigCell<string[]?> cell, ICollection<ConfigParsingDiagnostic> diagnostics)
+	internal static string[]? ReadHeaderNameList(IConfiguration configuration, string configurationKey, string settingKey, ICollection<ConfigParsingDiagnostic>? diagnostics)
 	{
-		var section = _configuration.GetSection($"{ConfigurationSection}:{cell.Key}");
+		var section = configuration.GetSection(configurationKey);
 
 		List<string?>? childValues = null;
 		foreach (var child in section.GetChildren())
 			(childValues ??= []).Add(child.Value);
 
-		var parsed = childValues is not null
-			? HeaderNameNormalizer.Normalize(childValues, cell.Key, ConfigSource.IConfiguration, diagnostics)
-			: HeaderNameListParser(section.Value, cell.Key, ConfigSource.IConfiguration, diagnostics);
-
-		if (parsed is null)
-			return;
-
-		cell.AssignFromConfiguration(parsed);
+		return childValues is not null
+			? HeaderNameNormalizer.Normalize(childValues, settingKey, ConfigSource.IConfiguration, diagnostics)
+			: HeaderNameListParser(section.Value, settingKey, ConfigSource.IConfiguration, diagnostics);
 	}
 
-	internal void ParseResourceAttributes(ConfigCell<string?> resourceAttributes)
+	/// <summary>
+	/// When no source has configured the log level, falls back to the application's logging configuration:
+	/// <c>Logging:LogLevel:Elastic.OpenTelemetry</c>, then <c>Logging:LogLevel:Default</c>.
+	/// </summary>
+	internal void ApplyLoggingSectionFallback(ConfigCell<LogLevel?> logLevel)
 	{
-		var lookup = _configuration.GetValue<string>(EnvironmentVariables.OTEL_RESOURCE_ATTRIBUTES);
-
-		if (lookup is null)
-			return;
-
-		var parsed = StringParser(lookup);
-		if (parsed is null)
-			return;
-
-		resourceAttributes.AssignFromConfiguration(parsed);
-	}
-
-	internal void ParseServiceName(ConfigCell<string?> serviceName)
-	{
-		var lookup = _configuration.GetValue<string>(EnvironmentVariables.OTEL_SERVICE_NAME);
-
-		if (lookup is null)
-			return;
-
-		var parsed = StringParser(lookup);
-		if (parsed is null)
-			return;
-
-		serviceName.AssignFromConfiguration(parsed);
+		if (!string.IsNullOrEmpty(LoggingSectionLogLevel) && logLevel.Snapshot().Source == ConfigSource.Default)
+		{
+			var level = LogLevelHelpers.ToLogLevel(LoggingSectionLogLevel!);
+			logLevel.AssignFromConfiguration(level);
+		}
 	}
 
 	internal static EventLevel LogLevelToEventLevel(LogLevel? eventLogLevel) =>

@@ -155,7 +155,7 @@ internal static class HeaderNameNormalizer
 
 			var lowerCaseName = name.ToLowerInvariant();
 
-			seen ??= new(StringComparer.Ordinal);
+			seen ??= [with(StringComparer.Ordinal)];
 			if (!seen.Add(lowerCaseName))
 				continue;
 

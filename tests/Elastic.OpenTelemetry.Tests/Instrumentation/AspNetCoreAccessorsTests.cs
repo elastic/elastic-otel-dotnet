@@ -4,7 +4,6 @@
 
 using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry.Instrumentation.Http;
-using Microsoft.AspNetCore.Http;
 
 namespace Elastic.OpenTelemetry.Tests.Instrumentation;
 

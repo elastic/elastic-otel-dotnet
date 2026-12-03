@@ -6,7 +6,6 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using Elastic.OpenTelemetry.BuildVerification.Tests.Helpers;
-using Xunit.Abstractions;
 
 namespace Elastic.OpenTelemetry.BuildVerification.Tests;
 
