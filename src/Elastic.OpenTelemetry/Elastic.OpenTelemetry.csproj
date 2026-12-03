@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFrameworks>netstandard2.0;netstandard2.1;net462;net8.0;net9.0</TargetFrameworks>
+    <TargetFrameworks>netstandard2.0;netstandard2.1;net462;net10.0;net11.0</TargetFrameworks>
     <Title>Elastic Distribution of OpenTelemetry .NET</Title>
     <Description>OpenTelemetry extensions for Elastic Observability.</Description>
     <PackageTags>Elastic;EDOT;OpenTelemetry;OTel;Observability;APM;Monitoring;Logging;Metrics;Tracing;Telemetry;O11y</PackageTags>
@@ -14,7 +14,7 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0' OR '$(TargetFramework)' == 'net9.0'">
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' OR '$(TargetFramework)' == 'net11.0'">
     <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
     <IsAotCompatible>true</IsAotCompatible>
     <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
@@ -50,20 +50,24 @@
     </PackageReference>
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' != 'net9.0'">
-    <!-- We skip this on .NET 9, since we prefer to use the native instrumentation from the built in Meter -->
+  <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">
+    <!-- We skip this on .NET 10+, since we prefer to use the native instrumentation from the built in Meter -->
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
-    <!-- We skip this on .NET 9, since we prefer to use the native instrumentation from the built in ActivitySource -->
+    <!-- We skip this on .NET 10+, since we prefer to use the native instrumentation from the built in ActivitySource -->
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Reference Include="System.Net.Http" Condition="'$(TargetFramework)' == 'net462'" />
+  <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
+    <Reference Include="System.Net.Http" />
+    <!-- HTTP header capture: System.Web provides the ASP.NET enricher types. Modern .NET reaches ASP.NET Core through
+         unsafe accessors (AspNetCoreAccessors.cs) and takes no ASP.NET Core reference. -->
+    <Reference Include="System.Web" />
   </ItemGroup>
   
   <ItemGroup>
     <InternalsVisibleTo Include="Elastic.OpenTelemetry.Tests" Key="$(ExposedPublicKey)" />
     <InternalsVisibleTo Include="Elastic.OpenTelemetry.IntegrationTests" Key="$(ExposedPublicKey)" />
+    <InternalsVisibleTo Include="Elastic.OpenTelemetry.NetFramework.Tests" Key="$(ExposedPublicKey)" />
   </ItemGroup>
 
   <ItemGroup>

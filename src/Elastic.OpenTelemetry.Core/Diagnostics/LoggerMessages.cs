@@ -21,7 +21,6 @@ internal static partial class LoggerMessages
 	// NOTES:
 	// - The IDs and EventNames should ideally not change to ensure consistency in log querying.
 	// - Avoid using LogLevel.Trace as this level doesn't align well with the upstream diagnostic levels.
-	// - EventIds 1-60 are used here. Configuration LoggerMessages uses 100+, OpAmp uses 200+.
 
 	[LoggerMessage(EventId = 1, EventName = "BootstrapInvoked", Level = LogLevel.Debug, Message = "Bootstrap has been invoked {InvocationCount} times.")]
 	public static partial void LogBootstrapInvoked(this ILogger logger, int invocationCount);
@@ -102,6 +101,11 @@ internal static partial class LoggerMessages
 	[LoggerMessage(EventId = 28, EventName = "DeferredOtlpExporter", Level = LogLevel.Debug, Message = "Deferred adding OTLP exporter on {ProviderBuilderType} (instance:{BuilderInstanceId}).")]
 	public static partial void LogDeferredOtlpExporter(this ILogger logger, string providerBuilderType, string builderInstanceId);
 
+	[LoggerMessage(EventId = 29, EventName = "OptionsDifferFromThoseInUse", Level = LogLevel.Warning, Message = "The {ProviderBuilderType} (instance:{BuilderInstanceId}) " +
+		"was configured with options that differ from the options already in use. The options of the first call apply, so the options of this call are ignored. " +
+		"The user-provided configuration callback of this call, if any, still runs.")]
+	public static partial void LogOptionsDifferFromThoseInUse(this ILogger logger, string providerBuilderType, string builderInstanceId);
+
 
 
 	[LoggerMessage(EventId = 30, EventName = "LocatedInstrumentationAssembly", Level = LogLevel.Debug, Message = "Located {AssemblyFilename} in {Path}.")]
@@ -173,10 +177,76 @@ internal static partial class LoggerMessages
 
 
 
+	[LoggerMessage(EventId = 230, EventName = "HttpServerCaptureConfigured", Message = "HTTP server header capture is {CaptureState}. " +
+		"Request headers: [{RequestHeaders}]. Response headers: [{ResponseHeaders}].")]
+	internal static partial void LogHttpServerCaptureConfigured(this ILogger logger, LogLevel level, string captureState, string requestHeaders, string responseHeaders);
+
+	[LoggerMessage(EventId = 231, EventName = "HttpServerCaptureAttached", Level = LogLevel.Debug, Message = "Discovered the 'Microsoft.AspNetCore' diagnostic listener " +
+		"and subscribed the HTTP server header capture observer.")]
+	internal static partial void LogHttpServerCaptureAttached(this ILogger logger);
+
+	[LoggerMessage(EventId = 232, EventName = "HttpServerCaptureCredentialHeader", Level = LogLevel.Warning, Message = "HTTP header capture is configured for the " +
+		"credential header '{HeaderName}'. Its values are exported without redaction. Remove it from the capture list unless storing these values is intended.")]
+	internal static partial void LogHttpServerCaptureCredentialHeader(this ILogger logger, string headerName);
+
+	[LoggerMessage(EventId = 233, EventName = "HttpServerCaptureInvalidHeaderName", Level = LogLevel.Warning, Message = "Ignoring '{HeaderName}' configured in " +
+		"'{SettingKey}' from [{Source}] because it is not a valid HTTP header name.")]
+	internal static partial void LogHttpServerCaptureInvalidHeaderName(this ILogger logger, string headerName, string settingKey, ConfigSource source);
+
+	[LoggerMessage(EventId = 234, EventName = "HttpServerCaptureWildcardIgnored", Level = LogLevel.Warning, Message = "Ignoring '*' configured in '{SettingKey}' " +
+		"from [{Source}]. Capturing all headers is not supported; list each header name to capture.")]
+	internal static partial void LogHttpServerCaptureWildcardIgnored(this ILogger logger, string settingKey, ConfigSource source);
+
+	[LoggerMessage(EventId = 235, EventName = "HttpServerCaptureUnsupportedTarget", Level = LogLevel.Warning, Message = "HTTP capture settings are configured, " +
+		"but this application uses the {TargetFramework} build of the Elastic Distribution of OpenTelemetry .NET, which does not support HTTP capture. " +
+		"No HTTP headers will be captured. HTTP capture requires .NET 10 or later, or .NET Framework 4.6.2 or later.")]
+	internal static partial void LogHttpServerCaptureUnsupportedTarget(this ILogger logger, string targetFramework);
+
+	[LoggerMessage(EventId = 236, EventName = "AspNetResponseHeaderCaptureUnavailable", Level = LogLevel.Warning, Message = "ASP.NET response header capture " +
+		"is skipped because the IIS pipeline is not running in integrated mode. Request headers are still captured.")]
+	internal static partial void LogAspNetResponseHeaderCaptureUnavailable(this ILogger logger);
+
+	[LoggerMessage(EventId = 237, EventName = "AspNetHeaderCaptureDelegatesInstalled", Level = LogLevel.Debug, Message = "Installed ASP.NET header capture enrichers. " +
+		"Chained an existing request enricher: {ChainedRequestEnricher}. Chained an existing response enricher: {ChainedResponseEnricher}.")]
+	internal static partial void LogAspNetHeaderCaptureDelegatesInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
+
+	[LoggerMessage(EventId = 238, EventName = "HttpServerCaptureHandlerFailed", Level = LogLevel.Warning, Message = "HTTP header capture failed. " +
+		"The request is unaffected; further capture failures are not logged.")]
+	internal static partial void LogHttpServerCaptureHandlerFailed(this ILogger logger, Exception exception);
+
+	[LoggerMessage(EventId = 239, EventName = "HttpServerCaptureConflictingPolicy", Level = LogLevel.Warning, Message = "The HTTP header capture policy of " +
+		"components '{InstanceId}' (request headers [{RequestHeaders}], response headers [{ResponseHeaders}]) differs from the live components '{OtherInstanceId}' " +
+		"(request headers [{OtherRequestHeaders}], response headers [{OtherResponseHeaders}]). Only one capture policy per process is supported. Providers " +
+		"observing the same server span can export the union of both policies' headers; this warning neither enforces nor isolates either policy.")]
+	internal static partial void LogHttpServerCaptureConflictingPolicy(this ILogger logger, Guid instanceId, string requestHeaders, string responseHeaders,
+		Guid otherInstanceId, string otherRequestHeaders, string otherResponseHeaders);
+
+	[LoggerMessage(EventId = 245, EventName = "AspNetCoreExceptionEnricherConfigurationFailed", Level = LogLevel.Error,
+		Message = "Failed to configure the ASP.NET Core exception enricher.")]
+	internal static partial void LogAspNetCoreExceptionEnricherConfigurationFailed(this ILogger logger, Exception exception);
+
+	[LoggerMessage(EventId = 246, EventName = "AspNetHeaderCaptureEnricherInstallationFailed", Level = LogLevel.Error,
+		Message = "Failed to install ASP.NET header capture enrichers.")]
+	internal static partial void LogAspNetHeaderCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
+
+	[LoggerMessage(EventId = 247, EventName = "HttpServerCaptureUnexpectedPayload", Level = LogLevel.Debug, Message = "HTTP header capture skipped an ASP.NET Core " +
+		"hosting event because its payload type '{PayloadType}' is not the expected HttpContext type '{ExpectedType}'. No headers are captured for such events; " +
+		"further occurrences are not logged.")]
+	internal static partial void LogHttpServerCaptureUnexpectedPayload(this ILogger logger, string payloadType, string expectedType);
+
+	[LoggerMessage(EventId = 248, EventName = "HttpServerCaptureAsteriskIsLiteral", Level = LogLevel.Warning, Message = "The header name '{HeaderName}' configured in " +
+		"'{SettingKey}' from [{Source}] contains '*', which is not a wildcard. It only matches a header with exactly that name; list each header name to capture.")]
+	internal static partial void LogHttpServerCaptureAsteriskIsLiteral(this ILogger logger, string headerName, string settingKey, ConfigSource source);
+
+
+
 
 	public static void LogDistroPreamble(this ILogger logger, SdkActivationMethod activationMethod, ElasticOpenTelemetryComponents components)
 	{
 		// This occurs once per initialisation, so we don't use `LoggerMessage`s.
+
+		if (!logger.IsEnabled(LogLevel.Information))
+			return;
 
 		logger.LogInformation("Elastic Distribution of OpenTelemetry (EDOT) .NET: {AgentInformationalVersion}", VersionHelper.InformationalVersion);
 
@@ -189,79 +259,76 @@ internal static partial class LoggerMessages
 			logger.LogInformation("EDOT log file: <disabled>");
 		}
 
-		logger.LogDebug("Activation method: {ActivationMethod}", activationMethod.ToString());
+		if (logger.IsEnabled(LogLevel.Debug))
+		{
+			logger.LogDebug("Activation method: {ActivationMethod}", activationMethod.ToString());
 
-#if NET8_0
-		logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "net8.0");
-#elif NET9_0_OR_GREATER
-		logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "net9.0");
+#if NET11_0_OR_GREATER
+			logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "net11.0");
+#elif NET10_0
+			logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "net10.0");
 #elif NETSTANDARD2_0
-		logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "netstandard2.0");
+			logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "netstandard2.0");
 #elif NETSTANDARD2_1
-		logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "netstandard2.1");
+			logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "netstandard2.1");
 #elif NET462
-		logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "net462");
+			logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "net462");
 #else
-		logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "<unknown>");
+			logger.LogDebug("Matched TFM: {TargetFrameworkMoniker}", "<unknown>");
 #endif
 
-		try
-		{
-			var process = Process.GetCurrentProcess();
+			try
+			{
+				var process = Process.GetCurrentProcess();
 
-			logger.LogDebug("Process ID: {ProcessId}", process.Id);
-			logger.LogDebug("Process name: {ProcessName}", process.ProcessName);
-			logger.LogDebug("Process started: {ProcessStartTime:O}", process.StartTime.ToUniversalTime());
-			logger.LogDebug("Process working set: {WorkingSet} bytes", process.WorkingSet64);
-			logger.LogDebug("Thread count: {ThreadCount}", process.Threads.Count);
-		}
-		catch (Exception ex)
-		{
-			// GetCurrentProcess can throw PlatformNotSupportedException
-			if (BootstrapLogger.IsEnabled)
-				BootstrapLogger.Log($"{nameof(LoggerMessage)}.{nameof(LogDistroPreamble)}: Unable to get current process information due to '{ex.Message}'.");
-		}
+				logger.LogDebug("Process ID: {ProcessId}", process.Id);
+				logger.LogDebug("Process name: {ProcessName}", process.ProcessName);
+				logger.LogDebug("Process started: {ProcessStartTime:O}", process.StartTime.ToUniversalTime());
+				logger.LogDebug("Process working set: {WorkingSet} bytes", process.WorkingSet64);
+				logger.LogDebug("Thread count: {ThreadCount}", process.Threads.Count);
+			}
+			catch (Exception ex)
+			{
+				// GetCurrentProcess can throw PlatformNotSupportedException
+				if (BootstrapLogger.IsEnabled)
+					BootstrapLogger.Log($"{nameof(LoggerMessage)}.{nameof(LogDistroPreamble)}: Unable to get current process information due to '{ex.Message}'.");
+			}
 
 #if NET
-		logger.LogDebug("Process path: {ProcessPath}", Environment.ProcessPath);
+			logger.LogDebug("Process path: {ProcessPath}", Environment.ProcessPath);
 #elif NETSTANDARD
-		logger.LogDebug("Process path: {ProcessPath}", "<Not available on .NET Standard>");
+			logger.LogDebug("Process path: {ProcessPath}", "<Not available on .NET Standard>");
 #elif NETFRAMEWORK
-		logger.LogDebug("Process path: {ProcessPath}", "<Not available on .NET Framework>");
+			logger.LogDebug("Process path: {ProcessPath}", "<Not available on .NET Framework>");
 #endif
 
-		logger.LogDebug("Process architecture: {ProcessArchitecture}", RuntimeInformation.ProcessArchitecture);
+			logger.LogDebug("Process architecture: {ProcessArchitecture}", RuntimeInformation.ProcessArchitecture);
 
-		logger.LogDebug("Current AppDomain name: {AppDomainName}", AppDomain.CurrentDomain.FriendlyName);
-		logger.LogDebug("Is default AppDomain: {IsDefaultAppDomain}", AppDomain.CurrentDomain.IsDefaultAppDomain());
+			logger.LogDebug("Current AppDomain name: {AppDomainName}", AppDomain.CurrentDomain.FriendlyName);
+			logger.LogDebug("Is default AppDomain: {IsDefaultAppDomain}", AppDomain.CurrentDomain.IsDefaultAppDomain());
 
-		logger.LogDebug("Machine name: {MachineName}", Environment.MachineName);
-		logger.LogDebug("Process username: {UserName}", Environment.UserName);
-		logger.LogDebug("User domain name: {UserDomainName}", Environment.UserDomainName);
-		logger.LogDebug("Application base directory: {BaseDirectory}", AppDomain.CurrentDomain.BaseDirectory);
-		logger.LogDebug("Command current directory: {CurrentDirectory}", Environment.CurrentDirectory);
-		logger.LogDebug("Processor count: {ProcessorCount}", Environment.ProcessorCount);
-		logger.LogDebug("GC is server GC: {IsServerGC}", System.Runtime.GCSettings.IsServerGC);
+			logger.LogDebug("Machine name: {MachineName}", Environment.MachineName);
+			logger.LogDebug("Process username: {UserName}", Environment.UserName);
+			logger.LogDebug("User domain name: {UserDomainName}", Environment.UserDomainName);
+			logger.LogDebug("Application base directory: {BaseDirectory}", AppDomain.CurrentDomain.BaseDirectory);
+			logger.LogDebug("Command current directory: {CurrentDirectory}", Environment.CurrentDirectory);
+			logger.LogDebug("Processor count: {ProcessorCount}", Environment.ProcessorCount);
+			logger.LogDebug("GC is server GC: {IsServerGC}", System.Runtime.GCSettings.IsServerGC);
 
-		logger.LogDebug("OS architecture: {OSArchitecture}", RuntimeInformation.OSArchitecture);
-		logger.LogDebug("OS description: {OSDescription}", RuntimeInformation.OSDescription);
-		logger.LogDebug("OS version: {OSVersion}", Environment.OSVersion);
+			logger.LogDebug("OS architecture: {OSArchitecture}", RuntimeInformation.OSArchitecture);
+			logger.LogDebug("OS description: {OSDescription}", RuntimeInformation.OSDescription);
+			logger.LogDebug("OS version: {OSVersion}", Environment.OSVersion);
 
-		logger.LogDebug(".NET framework: {FrameworkDescription}", RuntimeInformation.FrameworkDescription);
-		logger.LogDebug("CLR version: {CLRVersion}", Environment.Version);
+			logger.LogDebug(".NET framework: {FrameworkDescription}", RuntimeInformation.FrameworkDescription);
+			logger.LogDebug("CLR version: {CLRVersion}", Environment.Version);
 
-		logger.LogDebug("Current culture: {CurrentCulture}", CultureInfo.CurrentCulture.Name);
-		logger.LogDebug("Current UI culture: {CurrentUICulture}", CultureInfo.CurrentUICulture.Name);
+			logger.LogDebug("Current culture: {CurrentCulture}", CultureInfo.CurrentCulture.Name);
+			logger.LogDebug("Current UI culture: {CurrentUICulture}", CultureInfo.CurrentUICulture.Name);
 #if NETFRAMEWORK || NETSTANDARD2_0
-		logger.LogDebug("Dynamic code supported: {IsDynamicCodeSupported}", true);
+			logger.LogDebug("Dynamic code supported: {IsDynamicCodeSupported}", true);
 #else
-		logger.LogDebug("Dynamic code supported: {IsDynamicCodeSupported}", RuntimeFeature.IsDynamicCodeSupported);
+			logger.LogDebug("Dynamic code supported: {IsDynamicCodeSupported}", RuntimeFeature.IsDynamicCodeSupported);
 #endif
-
-		if (logger.IsEnabled(LogLevel.Information))
-		{
-			LogPrefixedEnvironmentVariables(logger, "OTEL_");
-			LogPrefixedEnvironmentVariables(logger, "ELASTIC_OTEL_");
 
 			string[] microsoftEnvironmentVariables =
 			[
@@ -290,77 +357,86 @@ internal static partial class LoggerMessages
 			}
 		}
 
+		LogPrefixedEnvironmentVariables(logger, "OTEL_", Environment.GetEnvironmentVariables);
+		LogPrefixedEnvironmentVariables(logger, "ELASTIC_OTEL_", Environment.GetEnvironmentVariables);
+
 		components.Options.LogApplicationConfigurationValues(logger);
 		components.Options.LogConfigSources(logger);
+	}
 
-		static void LogPrefixedEnvironmentVariables(ILogger logger, string prefix)
+	/// <summary>
+	/// Logs the environment variables starting with <paramref name="prefix"/>, redacting the values of any
+	/// <see cref="EnvironmentVariables.SensitiveEnvironmentVariables"/>.
+	/// </summary>
+	/// <param name="logger">The logger to write to.</param>
+	/// <param name="prefix">The environment variable name prefix to match.</param>
+	/// <param name="getEnvironmentVariables">
+	/// Reads the environment variables for an <see cref="EnvironmentVariableTarget"/>. Production code passes
+	/// <see cref="Environment.GetEnvironmentVariables(EnvironmentVariableTarget)"/>; tests supply their own so the
+	/// machine and user scopes can be exercised without modifying them.
+	/// </param>
+	internal static void LogPrefixedEnvironmentVariables(ILogger logger, string prefix, Func<EnvironmentVariableTarget, IDictionary> getEnvironmentVariables)
+	{
+		if (!logger.IsEnabled(LogLevel.Information))
+			return;
+
+		try
 		{
-			if (!logger.IsEnabled(LogLevel.Information))
-				return;
-
-			try
+			if (logger.IsEnabled(LogLevel.Debug))
 			{
-				if (logger.IsEnabled(LogLevel.Debug))
+				var systemEnvVars = getEnvironmentVariables(EnvironmentVariableTarget.Machine);
+
+				foreach (DictionaryEntry entry in systemEnvVars)
 				{
-					var systemEnvVars = Environment.GetEnvironmentVariables(EnvironmentVariableTarget.Machine);
-
-					foreach (DictionaryEntry entry in systemEnvVars)
-					{
-						if (entry.Key is not string key || !key.StartsWith(prefix))
-							continue;
-
-						var value = entry.Value?.ToString() ?? string.Empty;
-						logger.LogDebug("System-level environment variable '{EnvironmentVariable}' = '{EnvironmentVariableValue}'", key, value);
-					}
-
-					var userEnvVars = Environment.GetEnvironmentVariables(EnvironmentVariableTarget.User);
-
-					foreach (DictionaryEntry entry in userEnvVars)
-					{
-						if (entry.Key is not string key || !key.StartsWith(prefix))
-							continue;
-
-						var value = entry.Value?.ToString() ?? string.Empty;
-						logger.LogDebug("User-level environment variable '{EnvironmentVariable}' = '{EnvironmentVariableValue}'", key, value);
-					}
-				}
-
-				var allVars = Environment.GetEnvironmentVariables();
-
-				foreach (DictionaryEntry entry in allVars)
-				{
-					if (entry.Key is not string key || !key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+					if (entry.Key is not string key || !key.StartsWith(prefix))
 						continue;
 
-					var value = entry.Value?.ToString() ?? string.Empty;
-					var source = "unknown";
+					var value = EnvironmentVariables.RedactIfSensitive(key, entry.Value?.ToString() ?? string.Empty);
+					logger.LogDebug("System-level environment variable '{EnvironmentVariable}' = '{EnvironmentVariableValue}'", key, value);
+				}
 
-					// Check process, user, and machine scopes
-					var processValue = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Process);
-					var userValue = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.User);
-					var machineValue = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Machine);
+				var userEnvVars = getEnvironmentVariables(EnvironmentVariableTarget.User);
 
-					if (!string.IsNullOrEmpty(processValue))
-						source = "process";
-					else if (!string.IsNullOrEmpty(userValue))
-						source = "user";
-					else if (!string.IsNullOrEmpty(machineValue))
-						source = "system";
-					else
-						source = "unknown";
+				foreach (DictionaryEntry entry in userEnvVars)
+				{
+					if (entry.Key is not string key || !key.StartsWith(prefix))
+						continue;
 
-					if (EnvironmentVariables.SensitiveEnvironmentVariables.Contains(key, StringComparer.OrdinalIgnoreCase))
-					{
-						value = "<redacted>";
-					}
-
-					logger.LogInformation("Effective environment variable '{EnvironmentVariable}' = '{EnvironmentVariableValue}' (source: {Source})", key, value, source);
+					var value = EnvironmentVariables.RedactIfSensitive(key, entry.Value?.ToString() ?? string.Empty);
+					logger.LogDebug("User-level environment variable '{EnvironmentVariable}' = '{EnvironmentVariableValue}'", key, value);
 				}
 			}
-			catch (Exception ex)
+
+			var allVars = getEnvironmentVariables(EnvironmentVariableTarget.Process);
+
+			foreach (DictionaryEntry entry in allVars)
 			{
-				logger.LogError(ex, "An error occurred while reading environment variables with prefix '{Prefix}'.", prefix);
+				if (entry.Key is not string key || !key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+					continue;
+
+				var value = EnvironmentVariables.RedactIfSensitive(key, entry.Value?.ToString() ?? string.Empty);
+				var source = "unknown";
+
+				// Check process, user, and machine scopes
+				var processValue = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Process);
+				var userValue = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.User);
+				var machineValue = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Machine);
+
+				if (!string.IsNullOrEmpty(processValue))
+					source = "process";
+				else if (!string.IsNullOrEmpty(userValue))
+					source = "user";
+				else if (!string.IsNullOrEmpty(machineValue))
+					source = "system";
+				else
+					source = "unknown";
+
+				logger.LogInformation("Effective environment variable '{EnvironmentVariable}' = '{EnvironmentVariableValue}' (source: {Source})", key, value, source);
 			}
+		}
+		catch (Exception ex)
+		{
+			logger.LogError(ex, "An error occurred while reading environment variables with prefix '{Prefix}'.", prefix);
 		}
 	}
 }

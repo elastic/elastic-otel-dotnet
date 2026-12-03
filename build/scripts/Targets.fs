@@ -53,8 +53,18 @@ type private TestProject =
 let private unitTestProject =
     {
         Path = "tests/Elastic.OpenTelemetry.Tests/Elastic.OpenTelemetry.Tests.csproj"
-        TfmArgs = if OS.Current = Windows then [] else ["-f"; "net10.0"]
+        TfmArgs = []
     }
+
+// ASP.NET (.NET Framework) tests target net462 only, so they run on Windows only.
+let private netFrameworkUnitTestProject =
+    {
+        Path = "tests/Elastic.OpenTelemetry.NetFramework.Tests/Elastic.OpenTelemetry.NetFramework.Tests.csproj"
+        TfmArgs = []
+    }
+
+let private unitTestProjects =
+    if OS.Current = Windows then [ unitTestProject; netFrameworkUnitTestProject ] else [ unitTestProject ]
 
 let private buildVerificationTestProject =
     {
@@ -83,12 +93,12 @@ let private openTelemetryIntegrationTestProject =
 let private getTestProjects suite =
     match suite with
     | All ->
-        [ unitTestProject
-          buildVerificationTestProject
-          aotCompatibilityTestProject
-          autoInstrumentationIntegrationTestProject
-          openTelemetryIntegrationTestProject ]
-    | Unit -> [unitTestProject]
+        unitTestProjects
+        @ [ buildVerificationTestProject
+            aotCompatibilityTestProject
+            autoInstrumentationIntegrationTestProject
+            openTelemetryIntegrationTestProject ]
+    | Unit -> unitTestProjects
     | Integration ->
         [ autoInstrumentationIntegrationTestProject
           openTelemetryIntegrationTestProject ]
@@ -184,6 +194,7 @@ let private validatePackages _ =
             |> Seq.map (fun p -> Paths.RelativePathToRoot p.FullName)
 
         let args = ["-v"; Software.Version.AsString; "-k"; Software.SignKey; "-t"; output]
+        System.Environment.SetEnvironmentVariable("DOTNET_ROLL_FORWARD", "LatestMajor")
         nugetPackages
         |> Seq.iter (fun p ->
             exec { run "dotnet" (["nupkg-validator"; p] @ args) }

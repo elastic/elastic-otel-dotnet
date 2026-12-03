@@ -14,7 +14,7 @@ namespace Elastic.OpenTelemetry.Tests.Configuration;
 
 public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 {
-	private const int ExpectedLogsLength = 13;
+	private const int ExpectedLogsLength = 15;
 
 	[Fact]
 	public void DefaultCtor_SetsExpectedDefaults_WhenNoEnvironmentVariablesAreConfigured()
@@ -392,6 +392,23 @@ public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 		Assert.NotEqual(options1, options2);
 	}
 
+	[Theory]
+	[InlineData(OTEL_DOTNET_AUTO_TRACES_INSTRUMENTATION_ENABLED, (int)Signals.Traces)]
+	[InlineData(OTEL_DOTNET_AUTO_METRICS_INSTRUMENTATION_ENABLED, (int)Signals.Metrics)]
+	[InlineData(OTEL_DOTNET_AUTO_LOGS_INSTRUMENTATION_ENABLED, (int)Signals.Logs)]
+	public void SignalInstrumentationEnabled_SetToFalse_DisablesOnlyThatSignal(string environmentVariable, int disabledSignalValue)
+	{
+		// Signals is internal, so the expected flag is passed as an int to keep the test method public.
+		var disabledSignal = (Signals)disabledSignalValue;
+
+		var sut = new CompositeElasticOpenTelemetryOptions(new Hashtable
+		{
+			{ environmentVariable, "false" }
+		});
+
+		Assert.Equal(Signals.All & ~disabledSignal, sut.Signals);
+	}
+
 	[Fact]
 	public void SetLogLevelFromCentralConfig_OverwritesValueSetViaOptions_CentralConfigWins()
 	{
@@ -505,15 +522,21 @@ public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 		Assert.Equal(LogLevel.Debug, sut.LogLevel);
 	}
 
-	[Fact]
-	public void LogValueRedaction_WorksAsExpected()
+	[Theory]
+	[InlineData("Custom=SECRET1,Authorization=ApiKey SECRET2,Custom2=SECRET3", "Custom=<redacted>,Authorization=<redacted>,Custom2=<redacted>")]
+	[InlineData("Custom=SECRET1, Authorization=ApiKey SECRET2,Custom2=SECRET3", "Custom=<redacted>,Authorization=<redacted>,Custom2=<redacted>")]
+	[InlineData("Custom=SECRET1,Authorization =ApiKey SECRET2,Custom2=SECRET3", "Custom=<redacted>,Authorization=<redacted>,Custom2=<redacted>")]
+	[InlineData("Custom=SECRET1, \taUtHoRiZaTiOn \t=ApiKey SECRET2,Custom2=SECRET3", "Custom=<redacted>,aUtHoRiZaTiOn=<redacted>,Custom2=<redacted>")]
+	[InlineData("X-Api-Key=SECRET1", "X-Api-Key=<redacted>")]
+	[InlineData("Authorization=Bearer SECRET1,SECRET2", "Authorization=<redacted>,<redacted>")]
+	public void LogValueRedaction_WorksAsExpected(string headers, string expected)
 	{
 		var options = new ElasticOpenTelemetryOptions
 		{
 			OpAmpClientOptions = new OpAmpClientOptions
 			{
 				Endpoint = "http://my-endpoint.com",
-				Headers = "Custom=123,Authorization=ApiKey ABC123,Custom2=ABC"
+				Headers = headers
 			}
 		};
 
@@ -522,7 +545,63 @@ public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 
 		sut.LogConfigSources(logger);
 
-		Assert.Contains(logger.Messages, s => s.EndsWith("Configured value for OpAmpHeaders: 'Custom=123,Authorization=<redacted>,Custom2=ABC' from [Options]", StringComparison.Ordinal));
+		Assert.DoesNotContain(logger.Messages, s => s.Contains("SECRET", StringComparison.Ordinal));
+		Assert.Contains(logger.Messages, s => s.EndsWith($"Configured value for OpAmpHeaders: '{expected}' from [Options]", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void LogConfigSources_RedactsHeaderValues_InOpAmpHeadersFromEnvironment()
+	{
+		var sut = new CompositeElasticOpenTelemetryOptions(new Hashtable
+		{
+			{ ELASTIC_OTEL_OPAMP_HEADERS, "X-Api-Key=SECRET1, Authorization=ApiKey SECRET2" }
+		});
+		var logger = new TestLogger(output);
+
+		sut.LogConfigSources(logger);
+
+		Assert.DoesNotContain(logger.Messages, s => s.Contains("SECRET", StringComparison.Ordinal));
+		Assert.Contains(logger.Messages, s => s.EndsWith("Configured value for OpAmpHeaders: 'X-Api-Key=<redacted>,Authorization=<redacted>' from [Environment]", StringComparison.Ordinal));
+	}
+
+	[Theory]
+	[InlineData("X-Other=SECRET1,Authorization=ApiKey SECRET2", "X-Other=<redacted>,Authorization=<redacted>")]
+	[InlineData("X-Other=SECRET1, Authorization=ApiKey SECRET2", "X-Other=<redacted>,Authorization=<redacted>")]
+	[InlineData("X-Other=SECRET1,Authorization =ApiKey SECRET2", "X-Other=<redacted>,Authorization=<redacted>")]
+	[InlineData("X-Other=SECRET1, \taUtHoRiZaTiOn \t=ApiKey SECRET2", "X-Other=<redacted>,aUtHoRiZaTiOn=<redacted>")]
+	[InlineData("X-Elastic-Api-Key=SECRET1", "X-Elastic-Api-Key=<redacted>")]
+	public void LogApplicationConfigurationValues_RedactsHeaderValues_InOpAmpHeadersFromIConfiguration(string headers, string expected)
+	{
+		var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			{ "Elastic:OpenTelemetry:OpAmpHeaders", headers }
+		}).Build();
+
+		var sut = new CompositeElasticOpenTelemetryOptions(config, new Hashtable());
+		var logger = new TestLogger(output);
+
+		sut.LogApplicationConfigurationValues(logger);
+
+		Assert.DoesNotContain(logger.Messages, s => s.Contains("SECRET", StringComparison.Ordinal));
+		Assert.Contains(logger.Messages, s => s.Contains($"'OpAmpHeaders' = '{expected}'", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void LogApplicationConfigurationValues_RedactsSensitiveOtelKeysFromIConfiguration_CaseInsensitively()
+	{
+		// IConfiguration keys are case-insensitive, so a differently-cased sensitive key must still be redacted.
+		var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+		{
+			{ "OTEL_EXPORTER_OTLP_Headers", "Authorization=ApiKey SUPERSECRET456" }
+		}).Build();
+
+		var sut = new CompositeElasticOpenTelemetryOptions(config, new Hashtable());
+		var logger = new TestLogger(output);
+
+		sut.LogApplicationConfigurationValues(logger);
+
+		Assert.DoesNotContain(logger.Messages, s => s.Contains("SUPERSECRET456", StringComparison.Ordinal));
+		Assert.Contains(logger.Messages, s => s.Contains("'OTEL_EXPORTER_OTLP_Headers' = '<redacted>'", StringComparison.Ordinal));
 	}
 
 	[Theory]
@@ -1113,5 +1192,60 @@ public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 		// OTEL_SERVICE_NAME populates ServiceName at construction time —
 		// no ResolveOpAmpServiceIdentity call needed
 		Assert.True(sut.IsOpAmpEnabled());
+	}
+
+	[Fact]
+	public void Equals_IgnoresServiceNameResolvedFromResourceAttributes()
+	{
+		var env = new Hashtable
+		{
+			{ ELASTIC_OTEL_OPAMP_ENDPOINT, "http://localhost:4320" },
+			{ OTEL_RESOURCE_ATTRIBUTES, "service.name=my-service" }
+		};
+
+		var bootstrapped = new CompositeElasticOpenTelemetryOptions(env);
+		var fresh = new CompositeElasticOpenTelemetryOptions(env);
+
+		bootstrapped.ResolveOpAmpServiceIdentity();
+
+		Assert.Equal("my-service", bootstrapped.ServiceName);
+		Assert.Null(fresh.ServiceName);
+		Assert.Equal(bootstrapped, fresh);
+		Assert.Equal(bootstrapped.GetHashCode(), fresh.GetHashCode());
+	}
+
+	[Fact]
+	public void Equals_IgnoresLogLevelFromCentralConfig()
+	{
+		var env = new Hashtable();
+
+		var bootstrapped = new CompositeElasticOpenTelemetryOptions(env);
+		var fresh = new CompositeElasticOpenTelemetryOptions(env);
+
+		// Debug also flips the derived LogTargets from None to File/StdOut
+		bootstrapped.SetLogLevelFromCentralConfig("debug", new TestLogger(output));
+
+		Assert.Equal(LogLevel.Debug, bootstrapped.LogLevel);
+		Assert.NotEqual(bootstrapped.LogTargets, fresh.LogTargets);
+		Assert.Equal(bootstrapped, fresh);
+		Assert.Equal(bootstrapped.GetHashCode(), fresh.GetHashCode());
+	}
+
+	[Fact]
+	public void Equals_StillDistinguishesDifferentLocalLogLevels()
+	{
+		var a = new CompositeElasticOpenTelemetryOptions(new Hashtable { { OTEL_LOG_LEVEL, "debug" } });
+		var b = new CompositeElasticOpenTelemetryOptions(new Hashtable { { OTEL_LOG_LEVEL, "error" } });
+
+		Assert.NotEqual(a, b);
+	}
+
+	[Fact]
+	public void Equals_StillDistinguishesDifferentConfiguredServiceNames()
+	{
+		var a = new CompositeElasticOpenTelemetryOptions(new Hashtable { { OTEL_SERVICE_NAME, "service-a" } });
+		var b = new CompositeElasticOpenTelemetryOptions(new Hashtable { { OTEL_SERVICE_NAME, "service-b" } });
+
+		Assert.NotEqual(a, b);
 	}
 }

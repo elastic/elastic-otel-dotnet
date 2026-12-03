@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ASP.NET (.NET Framework) header capture tests. Windows only: the build target adds this project to the unit
+       test suite only on Windows, so Linux jobs never run it.
+       The test host targets net472 because the pinned xunit.runner.visualstudio supports .NET Framework from net472;
+       it consumes, and therefore tests, the net462 build of Elastic.OpenTelemetry. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
+    <!-- Both assemblies compile the Core sources, so the plugin's public types are only reachable through the alias. -->
+    <ProjectReference Include="..\..\src\Elastic.OpenTelemetry.AutoInstrumentation\Elastic.OpenTelemetry.AutoInstrumentation.csproj" Aliases="AutoInstrumentation" />
+  </ItemGroup>
+
+</Project>

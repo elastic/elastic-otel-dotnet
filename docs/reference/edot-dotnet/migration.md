@@ -197,6 +197,15 @@ To switch to the EDOT .NET zero-code auto instrumentation, update the `COR_*` an
 
 Follow the steps in [Using EDOT .NET zero-code instrumentation](/reference/edot-dotnet/setup/zero-code.md) to configure the profiler.
 
+### HTTP header capture
+
+The Elastic APM .NET agent's [`CaptureHeaders`](apm-agent-dotnet://reference/config-http.md#config-capture-headers) option captured all request and response headers of incoming requests on transactions, sanitized their values according to [`SanitizeFieldNames`](apm-agent-dotnet://reference/config-core.md#config-sanitize-field-names) when sending them, and parsed cookies. EDOT .NET works differently:
+
+* Capture is off by default. You list the exact request and response header names to capture with [`HttpServer.CaptureRequestHeaders` and `HttpServer.CaptureResponseHeaders`](/reference/edot-dotnet/configuration.md#http-header-capture). There is no capture-all mode.
+* Values are captured as the framework exposes them, without sanitization, a deny list or cookie parsing. `SanitizeFieldNames` has no equivalent for headers. Only list headers whose values are safe to store, and redact in your application or in the Collector if required.
+* Attribute names change from `context.request.headers.<name>` and `context.response.headers.<name>` to the OpenTelemetry semantic convention attributes `http.request.header.<name>` and `http.response.header.<name>`, with lower-case names and string-array values.
+* Headers of outgoing HTTP requests were never captured by the Elastic APM .NET agent and are not captured by EDOT .NET either.
+
 ### Limitations
 
 Elastic APM Agent includes several features that are not currently supported when using EDOT .NET. Each of these are being assessed and may be included in contributions to OpenTelemetry or as value-add features of EDOT .NET in future releases.

@@ -12,8 +12,17 @@
     <MinVerSkip>true</MinVerSkip>
   </PropertyGroup>
 
+  <!-- The AOT compatibility tests also publish this example trimmed without native AOT. A global PublishTrimmed
+       property would also flow to the referenced library's netstandard builds, so the mode is selected here. -->
+  <PropertyGroup Condition="'$(ExamplePublishTrimmedOnly)' == 'true'">
+    <PublishAot>false</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
   </ItemGroup>
   
   <ItemGroup>

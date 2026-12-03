@@ -8,6 +8,7 @@ toc:
       - file: console.md
       - file: worker-services.md
       - file: zero-code.md
+      - file: zero-code-manual.md
       - file: edot-defaults.md
   - file: configuration.md
   - file: supported-technologies.md

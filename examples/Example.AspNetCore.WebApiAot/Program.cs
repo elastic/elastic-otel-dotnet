@@ -9,7 +9,14 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 
-builder.AddElasticOpenTelemetry(b => b.WithTracing(t => t.AddAspNetCoreInstrumentation()));
+builder.AddElasticOpenTelemetry(b => b.WithTracing(t =>
+{
+	t.AddAspNetCoreInstrumentation();
+
+	// Used by the AOT compatibility tests to observe exported spans on stdout.
+	if (string.Equals(Environment.GetEnvironmentVariable("EXAMPLE_CONSOLE_EXPORTER"), "true", StringComparison.OrdinalIgnoreCase))
+		t.AddConsoleExporter();
+}));
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {

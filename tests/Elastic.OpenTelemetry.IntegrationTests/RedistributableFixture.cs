@@ -29,9 +29,8 @@ public class RedistributableFixture : IAsyncLifetime
 	{
 		var apps = new List<(string Tfm, string ProjectName)>
 		{
-			("net8.0",  "AutoInstr.Console.Net8"),
-			("net9.0",  "AutoInstr.Console.Net9"),
 			("net10.0", "AutoInstr.Console.Net10"),
+			("net11.0", "AutoInstr.Console.Net11"),
 		};
 		if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			apps.Add(("net462", "AutoInstr.Console.Net462"));
@@ -50,17 +49,19 @@ public class RedistributableFixture : IAsyncLifetime
 	/// </summary>
 	public string InstallationDirectory { get; private set; } = string.Empty;
 
-	/// <summary>Path to the published AutoInstr.Console.Net8.dll, ready to run under the profiler.</summary>
-	public string Net8AppPath { get; private set; } = string.Empty;
-
-	/// <summary>Path to the published AutoInstr.Console.Net9.dll, ready to run under the profiler.</summary>
-	public string Net9AppPath { get; private set; } = string.Empty;
-
 	/// <summary>Path to the published AutoInstr.Console.Net10.dll, ready to run under the profiler.</summary>
 	public string Net10AppPath { get; private set; } = string.Empty;
 
+	/// <summary>Path to the published AutoInstr.Console.Net11.dll, ready to run under the profiler.</summary>
+	public string Net11AppPath { get; private set; } = string.Empty;
+
 	/// <summary>Path to the published AutoInstr.Console.Net462.exe, ready to run under the .NET Framework profiler. Windows only.</summary>
 	public string Net462AppPath { get; private set; } = string.Empty;
+
+	/// <summary>
+	/// Published AutoInstr.WebApi.Net10.dll per target framework: a minimal API that sends itself requests.
+	/// </summary>
+	public Dictionary<string, string> WebApps { get; } = [];
 
 	/// <summary>Whether the fixture initialized successfully.</summary>
 	public bool IsReady { get; private set; }
@@ -70,7 +71,7 @@ public class RedistributableFixture : IAsyncLifetime
 
 	public async Task InitializeAsync()
 	{
-		using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+		using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));
 		var ct = cts.Token;
 
 		try
@@ -113,19 +114,39 @@ public class RedistributableFixture : IAsyncLifetime
 
 				switch (tfm)
 				{
-					case "net8.0":
-						Net8AppPath = appPath;
-						break;
-					case "net9.0":
-						Net9AppPath = appPath;
-						break;
 					case "net10.0":
 						Net10AppPath = appPath;
+						break;
+					case "net11.0":
+						Net11AppPath = appPath;
 						break;
 					case "net462":
 						Net462AppPath = appPath;
 						break;
 				}
+			}
+
+			// Publish the multi-targeted web consumer once per supported modern runtime.
+			foreach (var tfm in new[] { "net10.0", "net11.0" })
+			{
+				const string webProjectName = "AutoInstr.WebApi.Net10";
+				var webProjectPath = Path.Combine(solutionRoot, "test-applications", webProjectName, $"{webProjectName}.csproj");
+				var webPublishDir = Path.Combine(Path.GetTempPath(), $"edot-autoinstr-web-{tfm}-{Guid.NewGuid():N}");
+				_publishDirectories.Add(webPublishDir);
+
+				var (baseOutputArg, baseIntermediateOutputArg, _) =
+					NuGetPackageFixture.CreateIsolatedBuildPaths($"autoinstr-web-{tfm}", _publishDirectories);
+				await RunDotnetAsync(
+					$"restore \"{webProjectPath}\" {baseOutputArg} {baseIntermediateOutputArg} -p:TargetFramework={tfm}",
+					ct).ConfigureAwait(false);
+				await RunDotnetAsync(
+					$"publish \"{webProjectPath}\" --no-restore -c Release -o \"{webPublishDir}\" " +
+					$"{baseOutputArg} {baseIntermediateOutputArg} -p:TargetFramework={tfm}", ct).ConfigureAwait(false);
+
+				var appPath = Path.Combine(webPublishDir, $"{webProjectName}.dll");
+				if (!File.Exists(appPath))
+					throw new FileNotFoundException($"Published app not found at expected path: {appPath}");
+				WebApps.Add(tfm, appPath);
 			}
 
 			IsReady = true;
@@ -160,6 +181,14 @@ public class RedistributableFixture : IAsyncLifetime
 
 	private static string? FindDistributionZip(string solutionRoot)
 	{
+		if (Environment.GetEnvironmentVariable("EDOT_TEST_DISTRIBUTION_DIRECTORY") is { Length: > 0 } artifactDirectory)
+		{
+			var files = Directory.GetFiles(artifactDirectory, $"elastic-dotnet-instrumentation-{GetPlatformZipSuffix()}.zip");
+			return files.Length == 1
+				? files[0]
+				: throw new InvalidOperationException($"Expected one platform redistributable in '{artifactDirectory}', found {files.Length}.");
+		}
+
 		var distDir = Path.Combine(solutionRoot, ".artifacts", "elastic-distribution");
 
 		if (!Directory.Exists(distDir))

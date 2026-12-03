@@ -2,19 +2,16 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Core.Diagnostics;
 using Elastic.OpenTelemetry.Diagnostics;
-using Elastic.OpenTelemetry.Exporters;
 using Elastic.OpenTelemetry.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry;
-using OpenTelemetry.Exporter;
 
 // ReSharper disable once CheckNamespace
 #pragma warning disable IDE0130 // Namespace does not match folder structure
@@ -27,21 +24,8 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// </summary>
 public static class ServiceCollectionExtensions
 {
-	// We define these statically for now. One important caveat is that if we add/modify methods, we need to update these accordingly.
-	// Since we don't expect to change the public API very often, this is an acceptable trade-off to avoid calculating this at runtime.
-	// We could consider a source generator to produce these automatically in the future if needed for all public methods in this class.
-	// These are used for diagnostics/logging purposes only.
-	private static readonly string ClassName = typeof(ServiceCollectionExtensions).FullName ?? nameof(ServiceCollectionExtensions);
-	private static readonly string AddElasticOpenTelemetryMethodNoArgs = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}(this IServiceCollection services)";
-	private static readonly string AddElasticOpenTelemetryMethodWithConfigureAction = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}(this IServiceCollection services, Action<IOpenTelemetryBuilder> configure)";
-	private static readonly string AddElasticOpenTelemetryMethodWithOptions = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}(this IServiceCollection services, ElasticOpenTelemetryOptions options)";
-	private static readonly string AddElasticOpenTelemetryMethodWithOptionsAndConfigureAction = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}" +
-		"(this IServiceCollection services, ElasticOpenTelemetryOptions options, Action<IOpenTelemetryBuilder> configure)";
-	private static readonly string AddElasticOpenTelemetryMethodWithIConfiguration = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}(this IServiceCollection services, IConfiguration configuration)";
-	private static readonly string AddElasticOpenTelemetryMethodWithIConfigurationAndConfigureAction = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}" +
-		"(this IServiceCollection services, IConfiguration configuration, Action<IOpenTelemetryBuilder> configure)";
-	private static readonly string AddElasticOpenTelemetryMethodWithIConfigurationAndOptions = $"{ClassName}.{nameof(AddElasticOpenTelemetry)}" +
-		"(this IServiceCollection services, IConfiguration configuration, ElasticOpenTelemetryOptions options)";
+	// Captures the calling overload for diagnostics and creates its builder options.
+	private static readonly RegistrationDiagnostics<IServiceCollection> Diagnostics = new(typeof(ServiceCollectionExtensions));
 
 	/// <summary>
 	/// Registers the OpenTelemetry SDK with the application, configured with Elastic Distribution of OpenTelemetry (EDOT) .NET
@@ -72,21 +56,9 @@ public static class ServiceCollectionExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder AddElasticOpenTelemetry(this IServiceCollection services)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodNoArgs} invoked on `IServiceCollection`.");
+		Guard.ThrowIfNull(services);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = AddElasticOpenTelemetryMethodNoArgs
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(services);
 
 		return AddElasticOpenTelemetryCore(services, CompositeElasticOpenTelemetryOptions.DefaultOptions, builderOptions);
 	}
@@ -94,6 +66,13 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// <inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" />
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again on the same <see cref="IServiceCollection"/>,
+	///   the EDOT .NET defaults, including the OTLP exporter, are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
+	/// </remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> for adding services.</param>
 	/// <param name="configure">A <see cref="IOpenTelemetryBuilder"/> configuration action used to further customise
 	/// the OpenTelemetry SDK after Elastic Distribution of OpenTelemetry (EDOT) .NET defaults have been applied and
@@ -124,26 +103,10 @@ public static class ServiceCollectionExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodWithConfigureAction} invoked on `IServiceCollection`.");
+		Guard.ThrowIfNull(services);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = AddElasticOpenTelemetryMethodWithConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(services, configure);
 
 		return AddElasticOpenTelemetryCore(services, CompositeElasticOpenTelemetryOptions.DefaultOptions, builderOptions);
 	}
@@ -180,26 +143,10 @@ public static class ServiceCollectionExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder AddElasticOpenTelemetry(this IServiceCollection services, ElasticOpenTelemetryOptions options)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodWithOptions} invoked on `IServiceCollection`." +
-				$"{Environment.NewLine}    Invoked with `{nameof(ElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
+		Guard.ThrowIfNull(services);
+		Guard.ThrowIfNull(options);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(options);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = AddElasticOpenTelemetryMethodWithOptions
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(services, options);
 
 		return AddElasticOpenTelemetryCore(services, new(options), builderOptions);
 	}
@@ -207,6 +154,13 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// <inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" />
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again on the same <see cref="IServiceCollection"/>,
+	///   the EDOT .NET defaults, including the OTLP exporter, are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
+	/// </remarks>
 	/// <param name="services"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" path="/param[@name='services']"/></param>
 	/// <param name="configure"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection, Action{IOpenTelemetryBuilder})" path="/param[@name='configure']"/></param>
 	/// <param name="options">
@@ -241,31 +195,11 @@ public static class ServiceCollectionExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodWithOptionsAndConfigureAction} invoked on `IServiceCollection`." +
-				$"{Environment.NewLine}    Invoked with `{nameof(ElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
+		Guard.ThrowIfNull(services);
+		Guard.ThrowIfNull(options);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(options);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = AddElasticOpenTelemetryMethodWithOptionsAndConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(services, options, configure);
 
 		return AddElasticOpenTelemetryCore(services, new(options), builderOptions);
 	}
@@ -298,25 +232,10 @@ public static class ServiceCollectionExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder AddElasticOpenTelemetry(this IServiceCollection services, IConfiguration configuration)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodWithIConfiguration} invoked on `IServiceCollection`.");
+		Guard.ThrowIfNull(services);
+		Guard.ThrowIfNull(configuration);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(configuration);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = AddElasticOpenTelemetryMethodWithIConfiguration
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(services, configuration);
 
 		return AddElasticOpenTelemetryCore(services, new(configuration), builderOptions);
 	}
@@ -324,6 +243,13 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// <inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" />
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again on the same <see cref="IServiceCollection"/>,
+	///   the EDOT .NET defaults, including the OTLP exporter, are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
+	/// </remarks>
 	/// <param name="services"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" path="/param[@name='services']"/></param>
 	/// <param name="configuration"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection, IConfiguration)" path="/param[@name='configuration']"/></param>
 	/// <param name="configure"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection, Action{IOpenTelemetryBuilder})" path="/param[@name='configure']"/></param>
@@ -356,30 +282,11 @@ public static class ServiceCollectionExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodWithIConfigurationAndConfigureAction} invoked on `IServiceCollection`.");
+		Guard.ThrowIfNull(services);
+		Guard.ThrowIfNull(configuration);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = AddElasticOpenTelemetryMethodWithIConfigurationAndConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(services, configuration, configure);
 
 		return AddElasticOpenTelemetryCore(services, new(configuration), builderOptions);
 	}
@@ -401,30 +308,11 @@ public static class ServiceCollectionExtensions
 	internal static IOpenTelemetryBuilder AddElasticOpenTelemetry(this IServiceCollection services,
 		IConfiguration configuration, ElasticOpenTelemetryOptions options)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{AddElasticOpenTelemetryMethodWithIConfigurationAndOptions} invoked on `IServiceCollection`." +
-				$"{Environment.NewLine}    Invoked with `{nameof(ElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
+		Guard.ThrowIfNull(services);
+		Guard.ThrowIfNull(configuration);
+		Guard.ThrowIfNull(options);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(services);
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(options);
-#else
-		if (services is null)
-			throw new ArgumentNullException(nameof(services));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-#endif
-
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = AddElasticOpenTelemetryMethodWithIConfigurationAndOptions
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(services, configuration, options);
 
 		return AddElasticOpenTelemetryCore(services, new(configuration, options), builderOptions);
 	}
@@ -443,7 +331,7 @@ public static class ServiceCollectionExtensions
 			BootstrapLogger.LogBuilderOptions(builderOptions, nameof(ServiceCollectionExtensions), nameof(AddElasticOpenTelemetryCore));
 		}
 
-		var logger = CompositeLogger.GetOrCreate(options);
+		var logger = SignalBuilder.GetLogger(null, options, services);
 
 		logger.LogCallerInfo(builderOptions);
 
@@ -452,9 +340,6 @@ public static class ServiceCollectionExtensions
 		{
 			SkipLogCallerInfo = true
 		};
-
-		services.Configure<OtlpExporterOptions>(OtlpExporterDefaults.OtlpExporterOptions);
-		logger.LogConfiguredOtlpExporterOptions("all signals");
 
 		var builder = services.AddOpenTelemetry().WithElasticDefaultsCore(options, nextBuilderOptions);
 

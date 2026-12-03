@@ -80,4 +80,7 @@ public class ElasticOpenTelemetryOptions
 
 	/// <inheritdoc cref="OpAmpClientOptions"/>
 	public OpAmpClientOptions OpAmpClientOptions { get; init; } = new();
+
+	/// <inheritdoc cref="HttpServerOptions"/>
+	public HttpServerOptions HttpServer { get; init; } = new();
 }

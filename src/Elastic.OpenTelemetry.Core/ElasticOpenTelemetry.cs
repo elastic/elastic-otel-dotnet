@@ -18,6 +18,18 @@ internal static class ElasticOpenTelemetry
 	/// <summary>Maximum time to wait for the OpAmp client to start.</summary>
 	internal const int OpAmpStartTimeoutMs = 2000;
 
+	/// <summary>Maximum time the OpAmp start worker's StopAsync cleanup is allowed to run.</summary>
+	internal const int OpAmpStartCleanupBudgetMs = 500;
+
+	/// <summary>Headroom for OS thread scheduling between OpAmp start cancellation and worker thread exit.</summary>
+	internal const int OpAmpStartSchedulingMarginMs = 500;
+
+	/// <summary>
+	/// Maximum time the bootstrap thread blocks waiting for the OpAmp start worker to finish.
+	/// This is the worst-case duration of the OpAmp start phase of bootstrap.
+	/// </summary>
+	internal const int OpAmpStartJoinTimeoutMs = OpAmpStartTimeoutMs + OpAmpStartCleanupBudgetMs + OpAmpStartSchedulingMarginMs;
+
 	/// <summary>Maximum time to wait for the first central config response after OpAmp starts.</summary>
 	internal const int WaitForFirstConfigTimeoutMs = 3000;
 
@@ -26,10 +38,13 @@ internal static class ElasticOpenTelemetry
 
 	/// <summary>
 	/// Safety timer for CompositeLogger deferred mode.
-	/// Computed as OpAmpStartTimeout + WaitForFirstConfigTimeout + margin so the timer
+	/// Computed as OpAmpStartJoinTimeout + WaitForFirstConfigTimeout + margin so the timer
 	/// fires only after the normal bootstrap path has had time to activate the logger.
+	/// The timer is also bootstrap-aware: if it fires while bootstrap is creating components and is
+	/// still running, activation is deferred until bootstrap completes (see
+	/// <c>CompositeLogger.EnterBootstrap</c>), so this value only bounds the fallback case.
 	/// </summary>
-	internal const int SafetyTimerMs = OpAmpStartTimeoutMs + WaitForFirstConfigTimeoutMs + SafetyTimerMarginMs;
+	internal const int SafetyTimerMs = OpAmpStartJoinTimeoutMs + WaitForFirstConfigTimeoutMs + SafetyTimerMarginMs;
 
 	private static int BootstrapCounter;
 
@@ -41,6 +56,29 @@ internal static class ElasticOpenTelemetry
 
 	internal static ElasticOpenTelemetryComponents Bootstrap(SdkActivationMethod activationMethod) =>
 		Bootstrap(activationMethod, CompositeElasticOpenTelemetryOptions.DefaultOptions, null);
+
+	/// <summary>
+	/// Attempts to find the components that <see cref="Bootstrap(SdkActivationMethod, CompositeElasticOpenTelemetryOptions, IServiceCollection?)"/>
+	/// would reuse for the given options and services, without creating any.
+	/// </summary>
+	/// <remarks>
+	/// Used by callers that need a logger before bootstrapping, so they log via the components that will be adopted
+	/// rather than creating a pre-activation <see cref="CompositeLogger"/> that bootstrap would then discard.
+	/// </remarks>
+	internal static bool TryGetExistingComponents(
+		CompositeElasticOpenTelemetryOptions? options,
+		IServiceCollection? services,
+		[NotNullWhen(true)] out ElasticOpenTelemetryComponents? components)
+	{
+		using (Lock.EnterScope())
+		{
+			if (TryGetExistingComponentsFromServiceCollection(services, out components))
+				return true;
+
+			// Bootstrap falls back to the default options when none are provided, so match on those.
+			return TryGetSharedComponents(options ?? CompositeElasticOpenTelemetryOptions.DefaultOptions, out components);
+		}
+	}
 
 	/// <summary>
 	/// This checks for any existing components on the IServiceCollection and reuse them if found.
@@ -72,6 +110,21 @@ internal static class ElasticOpenTelemetry
 
 		ActivationMethod = activationMethod;
 
+		var components = BootstrapCore(activationMethod, options, services, invocationCount);
+
+		// Parser warnings belong to the incoming options, which may differ from the reused components' options, so
+		// emit them on every return path, using the resolved components' logger and outside the bootstrap lock.
+		options.EmitDeferredParsingDiagnostics(components.Logger);
+
+		return components;
+	}
+
+	private static ElasticOpenTelemetryComponents BootstrapCore(
+		SdkActivationMethod activationMethod,
+		CompositeElasticOpenTelemetryOptions options,
+		IServiceCollection? services,
+		int invocationCount)
+	{
 		ElasticOpenTelemetryComponents components;
 
 		// We only expect this to be allocated a handful of times, generally once.
@@ -94,8 +147,10 @@ internal static class ElasticOpenTelemetry
 							$"{Environment.NewLine}   With `{nameof(CompositeLogger)}` instance '{existingComponents.Logger.InstanceId}'.");
 					}
 
-					// Clear any pre-activation singleton that won't be adopted
-					CompositeLogger.ClearPreActivationInstance();
+					existingComponents.Logger.LogServiceCollectionComponentsReused();
+
+					// Retire any pre-activation logger created for this bootstrap flow, since it won't be adopted
+					CompositeLogger.RetirePreActivationInstance(existingComponents.Logger, options);
 
 					existingComponents.Logger.LogBootstrapInvoked(invocationCount);
 					return existingComponents;
@@ -115,8 +170,10 @@ internal static class ElasticOpenTelemetry
 					BootstrapLogger.Log($"{nameof(Bootstrap)}: Existing CompositeLogger instance '{sharedComponents.Logger.InstanceId}'.");
 				}
 
-				// Clear any pre-activation singleton that won't be adopted
-				CompositeLogger.ClearPreActivationInstance();
+				sharedComponents.Logger.LogSharedComponentsReused();
+
+				// Retire any pre-activation logger created for this bootstrap flow, since it won't be adopted
+				CompositeLogger.RetirePreActivationInstance(sharedComponents.Logger, options);
 
 				components = sharedComponents;
 			}
@@ -134,37 +191,6 @@ internal static class ElasticOpenTelemetry
 			return components;
 		}
 
-		static bool TryGetExistingComponentsFromServiceCollection(IServiceCollection? services, [NotNullWhen(true)] out ElasticOpenTelemetryComponents? components)
-		{
-			components = null;
-
-			if (services?.FirstOrDefault(s => s.ServiceType == typeof(ElasticOpenTelemetryComponents))
-				?.ImplementationInstance as ElasticOpenTelemetryComponents is not { } existingComponents)
-				return false;
-
-			existingComponents.Logger.LogServiceCollectionComponentsReused();
-			components = existingComponents;
-			return true;
-		}
-
-		static bool TryGetSharedComponents(CompositeElasticOpenTelemetryOptions options,
-			[NotNullWhen(true)] out ElasticOpenTelemetryComponents? sharedComponents)
-		{
-			sharedComponents = null;
-
-			foreach (var cachedComponents in SharedComponents)
-			{
-				if (cachedComponents.Options.Equals(options))
-				{
-					sharedComponents = cachedComponents;
-					cachedComponents.Logger.LogSharedComponentsReused();
-					return true;
-				}
-			}
-
-			return false;
-		}
-
 		static ElasticOpenTelemetryComponents CreateComponents(
 			SdkActivationMethod activationMethod,
 			CompositeElasticOpenTelemetryOptions options,
@@ -176,6 +202,11 @@ internal static class ElasticOpenTelemetry
 			var logger = CompositeLogger.GetOrCreate(options);
 			CentralConfiguration? centralConfig = null;
 			LoggingEventListener? eventListener = null;
+
+			// Prevent the safety timer from activating the logger with local config while we may
+			// still be waiting on central config. If bootstrap fails before Activate, ExitBootstrap
+			// runs any safety timer activation that was deferred.
+			logger.EnterBootstrap();
 
 			try
 			{
@@ -191,11 +222,15 @@ internal static class ElasticOpenTelemetry
 
 					if (centralConfig.WaitForFirstConfig(TimeSpan.FromMilliseconds(WaitForFirstConfigTimeoutMs)) && centralConfig.TryGetInitialConfig(out var config))
 					{
-						logger.LogDebug("{ClassName}.{MethodName}: Successfully retrieved initial central configuration.", nameof(ElasticOpenTelemetry), nameof(CreateComponents));
-
 						if (config.LogLevel is not null)
 						{
+							logger.LogDebug("{ClassName}.{MethodName}: Successfully retrieved initial central configuration.", nameof(ElasticOpenTelemetry), nameof(CreateComponents));
 							options.SetLogLevelFromCentralConfig(config.LogLevel, logger);
+						}
+						else
+						{
+							logger.LogDebug("{ClassName}.{MethodName}: The OpAMP server responded without an applicable log level in the central configuration, proceeding with local configuration.",
+								nameof(ElasticOpenTelemetry), nameof(CreateComponents));
 						}
 					}
 					else
@@ -238,6 +273,42 @@ internal static class ElasticOpenTelemetry
 				eventListener?.Dispose();
 				throw;
 			}
+			finally
+			{
+				logger.ExitBootstrap();
+			}
 		}
+	}
+
+	// Callers must hold Lock.
+	private static bool TryGetExistingComponentsFromServiceCollection(IServiceCollection? services,
+		[NotNullWhen(true)] out ElasticOpenTelemetryComponents? components)
+	{
+		components = null;
+
+		if (services?.FirstOrDefault(s => s.ServiceType == typeof(ElasticOpenTelemetryComponents))
+			?.ImplementationInstance as ElasticOpenTelemetryComponents is not { } existingComponents)
+			return false;
+
+		components = existingComponents;
+		return true;
+	}
+
+	// Callers must hold Lock.
+	private static bool TryGetSharedComponents(CompositeElasticOpenTelemetryOptions options,
+		[NotNullWhen(true)] out ElasticOpenTelemetryComponents? sharedComponents)
+	{
+		sharedComponents = null;
+
+		foreach (var cachedComponents in SharedComponents)
+		{
+			if (cachedComponents.Options.Equals(options))
+			{
+				sharedComponents = cachedComponents;
+				return true;
+			}
+		}
+
+		return false;
 	}
 }

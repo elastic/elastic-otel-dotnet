@@ -27,6 +27,37 @@ To check for security updates, go to [Security announcements for the Elastic sta
 % ### Fixes [edot-dotnet-X.X.X-fixes]
 % *
 
+## 1.8.0 [edot-dotnet-1.8.0-release-notes]
+
+### Features and enhancements [edot-dotnet-1.8.0-features-enhancements]
+
+- Support .NET 11 targets and drop support for the end-of-life .NET 8 and .NET 9 runtimes. Applications that remain on .NET 8 or .NET 9 lose features such as central configuration (OpAMP) and Native AOT support. Refer to [breaking changes](/release-notes/breaking-changes.md#edot-dotnet-1.8.0-breaking-changes) before upgrading. [#476](https://github.com/elastic/elastic-otel-dotnet/pull/476)
+- Update to latest upstream packages (SDK 1.21.0 and instrumentation 1.20.0). [#476](https://github.com/elastic/elastic-otel-dotnet/pull/476)
+
+## 1.7.0 [edot-dotnet-1.7.0-release-notes]
+
+### Features and enhancements [edot-dotnet-1.7.0-features-enhancements]
+
+- Update to latest upstream packages (SDK 1.20.1 and instrumentation 1.18.0). [#452](https://github.com/elastic/elastic-otel-dotnet/pull/452)
+- Notify subscribers when OpAMP remote configuration has no usable log level. [#453](https://github.com/elastic/elastic-otel-dotnet/pull/453)
+
+### Fixes [edot-dotnet-1.7.0-fixes]
+
+- Fix to ensure `OTEL_DOTNET_AUTO_METRICS_INSTRUMENTATION_ENABLED` is honored. [#451](https://github.com/elastic/elastic-otel-dotnet/pull/451)
+- Fix redaction of header secrets, such as OTLP authorization headers, in the diagnostics output for `IConfiguration` and for machine and user environment variables. [#455](https://github.com/elastic/elastic-otel-dotnet/pull/455)
+- Fix options equality. [#457](https://github.com/elastic/elastic-otel-dotnet/pull/457)
+- Fix safety timer. [#461](https://github.com/elastic/elastic-otel-dotnet/pull/461)
+- Fix low-severity cleanups. [#463](https://github.com/elastic/elastic-otel-dotnet/pull/463)
+- Fix file logger disposal. [#464](https://github.com/elastic/elastic-otel-dotnet/pull/464)
+- Fix orphaned composite logger. [#465](https://github.com/elastic/elastic-otel-dotnet/pull/465)
+- Fix pre-activation logger ownership across concurrent bootstrap flows. [#467](https://github.com/elastic/elastic-otel-dotnet/pull/467)
+
+## 1.6.1 [edot-dotnet-1.6.1-release-notes]
+
+### Features and enhancements [edot-dotnet-1.6.1-features-enhancements]
+
+- Update the operator dockerfile to align with upstream [#437](https://github.com/elastic/elastic-otel-dotnet/pull/442)
+
 ## 1.6.0 [edot-dotnet-1.6.0-release-notes]
 
 ### Features and enhancements [edot-dotnet-1.6.0-features-enhancements]

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <MinVerSkip>true</MinVerSkip>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Remove MinVer inherited from Directory.Build.props — not needed for this standalone app -->
+    <PackageReference Remove="MinVer" />
+  </ItemGroup>
+
+  <!-- No Elastic or OpenTelemetry references — the auto-instrumentation profiler injects everything. -->
+
+</Project>

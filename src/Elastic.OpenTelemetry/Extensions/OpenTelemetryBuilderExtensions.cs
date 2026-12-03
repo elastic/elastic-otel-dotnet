@@ -6,8 +6,6 @@ using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
-using Elastic.OpenTelemetry.Core.Diagnostics;
-using Elastic.OpenTelemetry.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -27,38 +25,19 @@ namespace OpenTelemetry;
 /// </summary>
 public static class OpenTelemetryBuilderExtensions
 {
-	// We define these statically for now. One important caveat is that if we add/modify methods, we need to update these accordingly.
-	// Since we don't expect to change the public API very often, this is an acceptable trade-off to avoid calculating this at runtime.
-	// We could consider a source generator to produce these automatically in the future if needed for all public methods in this class.
-	// These are used for diagnostics/logging purposes only.
-	private static readonly string ClassName = typeof(OpenTelemetryBuilderExtensions).FullName ?? nameof(OpenTelemetryBuilderExtensions);
-	private static readonly string WithElasticDefaultsMethodNoArgs = $"{ClassName}.{nameof(WithElasticDefaults)}(this IOpenTelemetryBuilder builder)";
-	private static readonly string WithElasticDefaultsMethodWithConfigureBuilderAction = $"{ClassName}.{nameof(WithElasticDefaults)}(this IOpenTelemetryBuilder builder, Action<IOpenTelemetryBuilder> configureBuilder)";
-	private static readonly string WithElasticDefaultsMethodWithIConfiguration = $"{ClassName}.{nameof(WithElasticDefaults)}(this IOpenTelemetryBuilder builder, IConfiguration configuration)";
-	private static readonly string WithElasticDefaultsMethodWithIConfigurationAndConfigureBuilderAction = $"{ClassName}.{nameof(WithElasticDefaults)}" +
-		"(this IOpenTelemetryBuilder builder, IConfiguration configuration, Action<IOpenTelemetryBuilder> configureBuilder)";
-	private static readonly string WithElasticDefaultsMethodWithOptions = $"{ClassName}.{nameof(WithElasticDefaults)}(this IOpenTelemetryBuilder builder, ElasticOpenTelemetryOptions options)";
-	private static readonly string WithElasticDefaultsMethodWithOptionsAndConfigureBuilderAction = $"{ClassName}.{nameof(WithElasticDefaults)}" +
-		"(this IOpenTelemetryBuilder builder, ElasticOpenTelemetryOptions options, Action<IOpenTelemetryBuilder> configureBuilder)";
-	private static readonly string WithElasticLoggingMethodNoArgs = $"{ClassName}.{nameof(WithElasticLogging)}(this IOpenTelemetryBuilder builder)";
-	private static readonly string WithElasticLoggingMethodWithConfigureAction = $"{ClassName}.{nameof(WithElasticLogging)}(this IOpenTelemetryBuilder builder, Action<LoggerProviderBuilder> configure)";
-	private static readonly string WithElasticMetricsMethodNoArgs = $"{ClassName}.{nameof(WithElasticMetrics)}(this IOpenTelemetryBuilder builder)";
-	private static readonly string WithElasticMetricsMethodWithConfigureAction = $"{ClassName}.{nameof(WithElasticMetrics)}(this IOpenTelemetryBuilder builder, Action<MeterProviderBuilder> configure)";
-	private static readonly string WithElasticMetricsMethodWithIConfiguration = $"{ClassName}.{nameof(WithElasticMetrics)}(this IOpenTelemetryBuilder builder, IConfiguration configuration)";
-	private static readonly string WithElasticMetricsMethodWithIConfigurationAndConfigureAction = $"{ClassName}.{nameof(WithElasticMetrics)}" +
-		"(this IOpenTelemetryBuilder builder, IConfiguration configuration, Action<MeterProviderBuilder> configure)";
-	private static readonly string WithElasticTracingMethodNoArgs = $"{ClassName}.{nameof(WithElasticTracing)}(this IOpenTelemetryBuilder builder)";
-	private static readonly string WithElasticTracingMethodWithConfigureAction = $"{ClassName}.{nameof(WithElasticTracing)}(this IOpenTelemetryBuilder builder, Action<TracerProviderBuilder> configure)";
-	private static readonly string WithElasticTracingMethodWithIConfiguration = $"{ClassName}.{nameof(WithElasticTracing)}(this IOpenTelemetryBuilder builder, IConfiguration configuration)";
-	private static readonly string WithElasticTracingMethodWithIConfigurationAndConfigureAction = $"{ClassName}.{nameof(WithElasticTracing)}" +
-		"(this IOpenTelemetryBuilder builder, IConfiguration configuration, Action<TracerProviderBuilder> configure)";
+	// Captures the calling overload for diagnostics and creates its builder options.
+	private static readonly RegistrationDiagnostics<IOpenTelemetryBuilder> Diagnostics = new(typeof(OpenTelemetryBuilderExtensions));
 
 	/// <summary>
-	/// Used to track the number of times any variation of `WithElasticDefaults` is invoked by consuming
-	/// code across all <see cref="IOpenTelemetryBuilder"/> instances. This allows us to warn about potential
-	/// misconfigurations.
+	/// The signals which EDOT applies defaults to through the <see cref="IOpenTelemetryBuilder"/>, in the order
+	/// in which they are applied.
 	/// </summary>
-	private static int WithElasticDefaultsCallCount;
+	private static readonly SignalDefaults[] AllSignalDefaults =
+	[
+		TracerProviderBuilderExtensions.Defaults,
+		MeterProviderBuilderExtensions.Defaults,
+		LoggerProviderBuilderExtensions.Defaults
+	];
 
 	/// <summary>
 	/// Enables collection of all signals using Elastic Distribution of OpenTelemetry .NET
@@ -103,20 +82,9 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticDefaults(this IOpenTelemetryBuilder builder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodNoArgs} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-#endif
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = WithElasticDefaultsMethodNoArgs
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(builder);
 
 		return WithElasticDefaultsCore(builder, CompositeElasticOpenTelemetryOptions.DefaultOptions, builderOptions);
 	}
@@ -130,6 +98,11 @@ public static class OpenTelemetryBuilderExtensions
 	/// <para>
 	///   The <c>WithElasticDefaults</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configureBuilder"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder">The <see cref="IOpenTelemetryBuilder"/> being configured.</param>
@@ -160,25 +133,10 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticDefaults(this IOpenTelemetryBuilder builder, Action<IOpenTelemetryBuilder> configureBuilder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithConfigureBuilderAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configureBuilder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configureBuilder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configureBuilder is null)
-			throw new ArgumentNullException(nameof(configureBuilder));
-#endif
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			UserProvidedConfigureBuilder = configureBuilder,
-			CalleeName = WithElasticDefaultsMethodWithConfigureBuilderAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configureBuilder);
 
 		return WithElasticDefaultsCore(builder, CompositeElasticOpenTelemetryOptions.DefaultOptions, builderOptions);
 	}
@@ -226,24 +184,10 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticDefaults(this IOpenTelemetryBuilder builder, IConfiguration configuration)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithIConfiguration} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-#endif
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = WithElasticDefaultsMethodWithIConfiguration
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(builder, configuration);
 
 		return WithElasticDefaultsCore(builder, new(configuration), builderOptions);
 	}
@@ -260,29 +204,11 @@ public static class OpenTelemetryBuilderExtensions
 	public static IOpenTelemetryBuilder WithElasticDefaults(this IOpenTelemetryBuilder builder,
 		IConfiguration configuration, Action<IOpenTelemetryBuilder> configureBuilder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithIConfigurationAndConfigureBuilderAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
+		Guard.ThrowIfNull(configureBuilder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(configureBuilder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-
-		if (configureBuilder is null)
-			throw new ArgumentNullException(nameof(configureBuilder));
-#endif
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			UserProvidedConfigureBuilder = configureBuilder,
-			CalleeName = WithElasticDefaultsMethodWithIConfigurationAndConfigureBuilderAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configuration, configureBuilder);
 
 		return WithElasticDefaultsCore(builder, new(configuration), builderOptions);
 	}
@@ -335,24 +261,10 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticDefaults(this IOpenTelemetryBuilder builder, ElasticOpenTelemetryOptions options)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithOptions} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(options);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(options);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-#endif
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			CalleeName = WithElasticDefaultsMethodWithOptions
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<IOpenTelemetryBuilder>(builder, options);
 
 		return WithElasticDefaultsCore(builder, new(options), builderOptions);
 	}
@@ -369,29 +281,11 @@ public static class OpenTelemetryBuilderExtensions
 	public static IOpenTelemetryBuilder WithElasticDefaults(this IOpenTelemetryBuilder builder,
 		ElasticOpenTelemetryOptions options, Action<IOpenTelemetryBuilder> configureBuilder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticDefaultsMethodWithOptionsAndConfigureBuilderAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(options);
+		Guard.ThrowIfNull(configureBuilder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(options);
-		ArgumentNullException.ThrowIfNull(configureBuilder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (options is null)
-			throw new ArgumentNullException(nameof(options));
-
-		if (configureBuilder is null)
-			throw new ArgumentNullException(nameof(configureBuilder));
-#endif
-		var builderOptions = new BuilderOptions<IOpenTelemetryBuilder>
-		{
-			UserProvidedConfigureBuilder = configureBuilder,
-			CalleeName = WithElasticDefaultsMethodWithOptionsAndConfigureBuilderAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, options, configureBuilder);
 
 		return WithElasticDefaultsCore(builder, new(options), builderOptions);
 	}
@@ -439,20 +333,9 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticLogging(this IOpenTelemetryBuilder builder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticLoggingMethodNoArgs} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-#endif
-		var builderOptions = new BuilderOptions<LoggerProviderBuilder>
-		{
-			CalleeName = WithElasticLoggingMethodNoArgs
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<LoggerProviderBuilder>(builder);
 
 		return builder.WithLogging(lpb => lpb.WithElasticDefaultsCore(null, null, builder.Services, builderOptions));
 	}
@@ -466,6 +349,11 @@ public static class OpenTelemetryBuilderExtensions
 	/// <para>
 	///   The <c>WithElasticLogging</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticDefaults(IOpenTelemetryBuilder)" path="/param[@name='builder']"/></param>
@@ -492,25 +380,10 @@ public static class OpenTelemetryBuilderExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticLoggingMethodWithConfigureAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-		var builderOptions = new BuilderOptions<LoggerProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = WithElasticLoggingMethodWithConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configure);
 
 		return builder.WithLogging(lpb => lpb.WithElasticDefaultsCore(null, null, builder.Services, builderOptions));
 	}
@@ -557,20 +430,9 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticMetrics(this IOpenTelemetryBuilder builder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticMetricsMethodNoArgs} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			CalleeName = WithElasticMetricsMethodNoArgs
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<MeterProviderBuilder>(builder);
 
 		return builder.WithMetrics(mpb => mpb.WithElasticDefaultsCore(null, null, builder.Services, builderOptions));
 	}
@@ -584,6 +446,11 @@ public static class OpenTelemetryBuilderExtensions
 	/// <para>
 	///   The <c>WithElasticMetrics</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticDefaults(IOpenTelemetryBuilder)" path="/param[@name='builder']"/></param>
@@ -607,28 +474,13 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticMetrics(this IOpenTelemetryBuilder builder, Action<MeterProviderBuilder> configure)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticMetricsMethodWithConfigureAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
-
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configure);
 
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = WithElasticMetricsMethodWithConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configure);
 
 		return builder.WithMetrics(mpb => mpb.WithElasticDefaultsCore(null, null, builder.Services, builderOptions));
 	}
@@ -678,24 +530,10 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticMetrics(this IOpenTelemetryBuilder builder, IConfiguration configuration)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticMetricsMethodWithIConfiguration} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			CalleeName = WithElasticMetricsMethodWithIConfiguration
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<MeterProviderBuilder>(builder, configuration);
 
 		return builder.WithMetrics(mpb => mpb.WithElasticDefaultsCore(new(configuration), null, builder.Services, builderOptions));
 	}
@@ -715,29 +553,11 @@ public static class OpenTelemetryBuilderExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticMetricsMethodWithIConfigurationAndConfigureAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-		var builderOptions = new BuilderOptions<MeterProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = WithElasticMetricsMethodWithIConfigurationAndConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configuration, configure);
 
 		return builder.WithMetrics(mpb => mpb.WithElasticDefaultsCore(new(configuration), null, builder.Services, builderOptions));
 	}
@@ -784,20 +604,9 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticTracing(this IOpenTelemetryBuilder builder)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticTracingMethodNoArgs} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-#endif
-		var builderOptions = new BuilderOptions<TracerProviderBuilder>
-		{
-			CalleeName = WithElasticTracingMethodNoArgs
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<TracerProviderBuilder>(builder);
 
 		return builder.WithTracing(m => m.WithElasticDefaultsCore(null, null, builder.Services, builderOptions));
 	}
@@ -811,6 +620,11 @@ public static class OpenTelemetryBuilderExtensions
 	/// <para>
 	///   The <c>WithElasticTracing</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticTracing(IOpenTelemetryBuilder)" path="/param[@name='builder']"/></param>
@@ -837,26 +651,10 @@ public static class OpenTelemetryBuilderExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticTracingMethodWithConfigureAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-
-		var builderOptions = new BuilderOptions<TracerProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = WithElasticTracingMethodWithConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configure);
 
 		return builder.WithTracing(tpb => tpb.WithElasticDefaultsCore(null, null, builder.Services, builderOptions));
 	}
@@ -906,24 +704,10 @@ public static class OpenTelemetryBuilderExtensions
 	/// </returns>
 	public static IOpenTelemetryBuilder WithElasticTracing(this IOpenTelemetryBuilder builder, IConfiguration configuration)
 	{
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticTracingMethodWithIConfiguration} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-#endif
-		var builderOptions = new BuilderOptions<TracerProviderBuilder>
-		{
-			CalleeName = WithElasticTracingMethodWithIConfiguration
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions<TracerProviderBuilder>(builder, configuration);
 
 		return builder.WithTracing(tpb => tpb.WithElasticDefaultsCore(new(configuration), null, builder.Services, builderOptions));
 	}
@@ -943,29 +727,11 @@ public static class OpenTelemetryBuilderExtensions
 		// TODO - Breaking change: In a future major release, rename this parameter to 'configureBuilder' for clarity and consistency.
 		// This would be a source breaking change only but we'll reserve it for a major version to avoid disrupting consumers.
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-			BootstrapLogger.Log($"{WithElasticTracingMethodWithIConfigurationAndConfigureAction} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'.");
+		Guard.ThrowIfNull(builder);
+		Guard.ThrowIfNull(configuration);
+		Guard.ThrowIfNull(configure);
 
-#if NET
-		ArgumentNullException.ThrowIfNull(builder);
-		ArgumentNullException.ThrowIfNull(configuration);
-		ArgumentNullException.ThrowIfNull(configure);
-#else
-		if (builder is null)
-			throw new ArgumentNullException(nameof(builder));
-
-		if (configuration is null)
-			throw new ArgumentNullException(nameof(configuration));
-
-		if (configure is null)
-			throw new ArgumentNullException(nameof(configure));
-#endif
-		var builderOptions = new BuilderOptions<TracerProviderBuilder>
-		{
-			UserProvidedConfigureBuilder = configure,
-			CalleeName = WithElasticTracingMethodWithIConfigurationAndConfigureAction
-		};
+		var builderOptions = Diagnostics.CreateBuilderOptions(builder, configuration, configure);
 
 		return builder.WithTracing(tpb => tpb.WithElasticDefaultsCore(new(configuration), null, builder.Services, builderOptions));
 	}
@@ -978,143 +744,6 @@ public static class OpenTelemetryBuilderExtensions
 	internal static IOpenTelemetryBuilder WithElasticDefaultsCore(
 		this IOpenTelemetryBuilder builder,
 		CompositeElasticOpenTelemetryOptions options,
-		in BuilderOptions<IOpenTelemetryBuilder> builderOptions)
-	{
-		var callCount = Interlocked.Increment(ref WithElasticDefaultsCallCount);
-
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-		{
-			BootstrapLogger.Log($"{nameof(OpenTelemetryBuilderExtensions)}.{nameof(WithElasticDefaultsCore)} invoked " +
-				$"on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'. Invokation count: {callCount}." +
-				$"{Environment.NewLine}    Invoked with `{nameof(CompositeElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
-			BootstrapLogger.LogBuilderOptions(builderOptions, nameof(OpenTelemetryBuilderExtensions), nameof(WithElasticDefaultsCore));
-		}
-
-		// FullName may return null so we fallback to Name when required.
-		var providerBuilderName = builder.GetType().FullName ?? builder.GetType().Name;
-
-		var logger = SignalBuilder.GetLogger(builder, null, options, null);
-		logger.LogCallerInfo(builderOptions);
-
-		if (callCount > 1)
-		{
-			logger.LogMultipleWithElasticDefaultsCallsWarning(callCount, providerBuilderName);
-		}
-
-		// If for some reason `WithElasticDefaults` is invoked with the `Signals` option set to
-		// none, we skip bootstrapping entirely. We log this as a warning since it's best to
-		// simply not call `WithElasticDefaults` in this scenario and it may indicate a misconfiguration.
-		if (options.Signals == Signals.None)
-		{
-			logger.LogSkippingBootstrapWarning();
-			return builder;
-		}
-
-		SignalBuilder.WithElasticDefaults(builder, options, null, builder.Services, builderOptions, ConfigureBuilder);
-
-		return builder;
-	}
-
-	private static void ConfigureBuilder(BuilderContext<IOpenTelemetryBuilder> builderContext)
-	{
-		var builder = builderContext.Builder;
-		var components = builderContext.BuilderState.Components;
-		var options = builderContext.BuilderState.Components.Options;
-		var builderState = builderContext.BuilderState;
-		var services = builderContext.Services;
-
-		// Configure tracing, if the signal is enabled.
-		if (options.Signals.HasFlagFast(Signals.Traces))
-		{
-			// When the user has provided their own configuration callback for the IOpenTelemetryBuilder
-			// we don't want WithElasticDefaults for the TracerProviderBuilder to add the OTLP exporter so
-			// we defer it until after this method runs the user-provided callback.
-			var builderOptions = new BuilderOptions<TracerProviderBuilder>
-			{
-				DeferAddOtlpExporter = builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null,
-				SkipLogCallerInfo = builderContext.BuilderOptions.SkipLogCallerInfo
-			};
-
-			builder.WithTracing(tpb => tpb.WithElasticDefaultsCore(components.Options, components, services, builderOptions));
-		}
-		else
-		{
-			components.Logger.LogSignalDisabled(Signals.Traces.ToString().ToLower(),
-				nameof(IOpenTelemetryBuilder), builderState.InstanceIdentifier);
-		}
-
-		if (options.Signals.HasFlagFast(Signals.Metrics))
-		{
-			// When the user has provided their own configuration callback for the IOpenTelemetryBuilder
-			// we don't want WithElasticDefaults for the MeterProviderBuilder to add the OTLP exporter so
-			// we defer it until after this method runs the user-provided callback.
-			var builderOptions = new BuilderOptions<MeterProviderBuilder>
-			{
-				DeferAddOtlpExporter = builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null,
-				SkipLogCallerInfo = builderContext.BuilderOptions.SkipLogCallerInfo
-			};
-
-			builder.WithMetrics(mpb => mpb.WithElasticDefaultsCore(components.Options, components, builder.Services, builderOptions));
-		}
-		else
-		{
-			components.Logger.LogSignalDisabled(Signals.Metrics.ToString().ToLower(),
-				nameof(IOpenTelemetryBuilder), builderState.InstanceIdentifier);
-		}
-
-		if (options.Signals.HasFlagFast(Signals.Logs))
-		{
-			// When the user has provided their own configuration callback for the IOpenTelemetryBuilder
-			// we don't want WithElasticDefaults for the MeterProviderBuilder to add the OTLP exporter so
-			// we defer it until after this method runs the user-provided callback.
-			var builderOptions = new BuilderOptions<LoggerProviderBuilder>
-			{
-				DeferAddOtlpExporter = builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null,
-				SkipLogCallerInfo = builderContext.BuilderOptions.SkipLogCallerInfo
-			};
-
-			builder.WithLogging(lpb => lpb.WithElasticDefaultsCore(components.Options, components, builder.Services, builderOptions));
-		}
-		else
-		{
-			components.Logger.LogSignalDisabled(Signals.Logs.ToString().ToLower(),
-				nameof(IOpenTelemetryBuilder), builderState.InstanceIdentifier);
-		}
-
-		// FullName may return null so we fallback to Name when required.
-		var builderTypeName = builder.GetType().FullName ?? builder.GetType().Name;
-
-		if (builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null)
-		{
-			// Run the user-provided builder configuration after the EDOT defaults have been applied.
-			builderContext.BuilderOptions.UserProvidedConfigureBuilder(builder);
-			components.Logger.LogInvokedConfigureAction(builderTypeName, builderState.InstanceIdentifier);
-
-			// Add OTLP exporters (if enabled) after user-provided configuration
-			HandleOtlpExporter(Signals.Traces, b => b.WithTracing(tpb => tpb.AddOtlpExporter()));
-			HandleOtlpExporter(Signals.Metrics, b => b.WithMetrics(tpb => tpb.AddOtlpExporter()));
-			HandleOtlpExporter(Signals.Logs, b => b.WithLogging(tpb => tpb.AddOtlpExporter()));
-		}
-
-		void HandleOtlpExporter(Signals signal, Action<IOpenTelemetryBuilder> configure)
-		{
-			// If the signal is enabled and the user provided their own configuration callback,
-			// we need to ensure the OTLP exporter is added after running the user-provided callback.
-			if (options.Signals.HasFlagFast(signal))
-			{
-				if (builderState.Components.Options.SkipOtlpExporter)
-				{
-					components.Logger.LogSkippedOtlpExporter(signal.ToString(), builderTypeName, builderState.InstanceIdentifier);
-				}
-				else
-				{
-					configure(builder);
-					components.Logger.LogAddedOtlpExporter(signal.ToString(), builderTypeName, builderState.InstanceIdentifier);
-				}
-			}
-
-			// NOTE: We don't log signal disabled here since that will already have been logged above.
-		}
-	}
+		in BuilderOptions<IOpenTelemetryBuilder> builderOptions) =>
+			SignalBuilder.WithElasticDefaults(builder, options, builderOptions, AllSignalDefaults);
 }

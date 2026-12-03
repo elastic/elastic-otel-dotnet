@@ -8,4 +8,10 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Reuse the integration tests' helpers: the local feed that packs Elastic.OpenTelemetry for the AOT consumers, and its binary log argument. -->
+    <Compile Include="..\Elastic.OpenTelemetry.IntegrationTests\Helpers\BinaryLog.cs" Link="Helpers\BinaryLog.cs" />
+    <Compile Include="..\Elastic.OpenTelemetry.IntegrationTests\Helpers\LocalNuGetFeed.cs" Link="Helpers\LocalNuGetFeed.cs" />
+  </ItemGroup>
+
 </Project>

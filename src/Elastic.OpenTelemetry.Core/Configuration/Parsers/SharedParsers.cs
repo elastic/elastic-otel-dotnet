@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information
 
 using Elastic.OpenTelemetry.Diagnostics;
+using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.Logging;
 using static System.StringComparison;
 using static System.StringSplitOptions;
@@ -41,6 +42,18 @@ internal static class SharedParsers
 	}
 
 	internal static string? StringParser(string? s) => !string.IsNullOrEmpty(s) ? s : null;
+
+	/// <summary>
+	/// Parses a comma-separated list of HTTP header names. A null or empty value, or one containing only the
+	/// <see cref="ListValueParser"/> trim characters, is not set and returns <c>null</c>; any other value returns a
+	/// normalised, owned array, which is empty for input such as <c>","</c> (an explicit empty list).
+	/// </summary>
+	internal static string[]? HeaderNameListParser(
+		string? headerNames,
+		string settingKey,
+		ConfigSource source,
+		ICollection<ConfigParsingDiagnostic>? diagnostics) =>
+		HeaderNameNormalizer.NormalizeCommaSeparated(headerNames, settingKey, source, diagnostics);
 
 	internal static bool? BoolParser(string? s) =>
 		s switch

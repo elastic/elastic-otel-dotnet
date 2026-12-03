@@ -87,7 +87,7 @@ internal static class ElasticTracerProviderBuilderExtensions
 
 		var callCount = Interlocked.Increment(ref AddElasticProcessorsCallCount);
 
-		var logger = SignalBuilder.GetLogger(builder, components, null, builderState);
+		var logger = SignalBuilder.GetLogger(builder, components, null, services, builderState);
 
 		if (callCount > 1)
 			logger.LogMultipleAddElasticProcessorsCallsWarning(callCount);
@@ -103,7 +103,7 @@ internal static class ElasticTracerProviderBuilderExtensions
 		// This is sufficient as the configure method doesn't register anything but the resource, for now.
 		var builderOptions = new BuilderOptions<TracerProviderBuilder>();
 
-		return SignalBuilder.WithElasticDefaults(builder, components?.Options, components, services, builderOptions, ConfigureBuilder);
+		return SignalBuilder.ConfigureOnce(builder, components?.Options, components, services, builderOptions, ConfigureBuilder);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static void ConfigureBuilder(BuilderContext<TracerProviderBuilder> builderContext)

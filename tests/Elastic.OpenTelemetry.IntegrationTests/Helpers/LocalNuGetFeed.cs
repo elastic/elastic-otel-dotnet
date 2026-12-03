@@ -20,6 +20,8 @@ internal sealed class LocalNuGetFeed : IDisposable
 	/// <summary>Path to the temp directory containing <c>.nupkg</c> files.</summary>
 	public string FeedPath { get; }
 
+	public string PackagesPath { get; } = Path.Combine(Path.GetTempPath(), $"edot-consumer-packages-{Guid.NewGuid():N}");
+
 	private readonly string _buildScratchPath;
 
 	public LocalNuGetFeed()
@@ -32,7 +34,7 @@ internal sealed class LocalNuGetFeed : IDisposable
 	}
 
 	/// <summary>
-	/// Packs a project and places the resulting <c>.nupkg</c> into this feed directory.
+	/// Stages the configured release artifact, or packs the project into this feed for local development.
 	/// </summary>
 	/// <remarks>
 	/// Uses isolated <c>BaseOutputPath</c> and <c>BaseIntermediateOutputPath</c> so that
@@ -46,6 +48,15 @@ internal sealed class LocalNuGetFeed : IDisposable
 		CancellationToken cancellationToken = default,
 		IMessageSink? diagnosticMessageSink = null)
 	{
+		if (Environment.GetEnvironmentVariable("EDOT_TEST_PACKAGE_DIRECTORY") is { Length: > 0 } artifactDirectory)
+		{
+			var packageId = Path.GetFileNameWithoutExtension(projectPath);
+			var package = FindPackage(artifactDirectory, packageId);
+			File.Copy(package, Path.Combine(FeedPath, Path.GetFileName(package)), overwrite: true);
+			WriteDiagnostic(diagnosticMessageSink, $"Using prebuilt package '{package}'.");
+			return;
+		}
+
 		// Trailing separator is required by MSBuild for Base*Path properties.
 		// Use forward slashes to avoid the Windows \"- escaping issue where a trailing
 		// backslash before a closing quote is interpreted as an escaped literal quote,
@@ -56,7 +67,7 @@ internal sealed class LocalNuGetFeed : IDisposable
 		var arguments =
 			$"pack \"{projectPath}\" -c Release -o \"{FeedPath}\" " +
 			$"\"-p:BaseOutputPath={binPath}\" " +
-			$"\"-p:BaseIntermediateOutputPath={objPath}\"";
+			$"\"-p:BaseIntermediateOutputPath={objPath}\" {BinaryLog.Argument("integration")}";
 		var command = $"dotnet {arguments}";
 		WriteDiagnostic(diagnosticMessageSink, $"Running: {command}");
 
@@ -69,6 +80,7 @@ internal sealed class LocalNuGetFeed : IDisposable
 			UseShellExecute = false,
 			CreateNoWindow = true,
 		};
+		psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
 
 		using var process = Process.Start(psi)
 			?? throw new InvalidOperationException($"Failed to start: {command}");
@@ -98,7 +110,11 @@ internal sealed class LocalNuGetFeed : IDisposable
 				$"stdout:\n{stdout}\nstderr:\n{stderr}", ex);
 		}
 
+		// Build workers can inherit the pipes and keep them open after dotnet exits.
+		outputDrainCts.CancelAfter(PostTimeoutLogDrain);
 		await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+		if (outputDrainCts.IsCancellationRequested)
+			WriteDiagnostic(diagnosticMessageSink, "dotnet pack exited, but output pipes remained open; stopped draining output.");
 
 		if (process.ExitCode != 0)
 		{
@@ -166,18 +182,33 @@ internal sealed class LocalNuGetFeed : IDisposable
 	/// </summary>
 	public string? GetPackageVersion(string packageId)
 	{
-		var files = Directory.GetFiles(FeedPath, $"{packageId}.*.nupkg");
+		var files = PackageFiles(FeedPath, packageId);
 		if (files.Length == 0)
 			return null;
+
+		if (files.Length != 1)
+			throw new InvalidOperationException($"Expected one {packageId} package in '{FeedPath}', found {files.Length}.");
 
 		// Filename format: {PackageId}.{Version}.nupkg
 		var fileName = Path.GetFileNameWithoutExtension(files[0]);
 		return fileName[(packageId.Length + 1)..];
 	}
 
+	internal static string FindPackage(string directory, string packageId)
+	{
+		var files = PackageFiles(directory, packageId);
+		return files.Length == 1
+			? files[0]
+			: throw new InvalidOperationException($"Expected one {packageId} package in '{directory}', found {files.Length}.");
+	}
+
+	private static string[] PackageFiles(string directory, string packageId) =>
+		Directory.GetFiles(directory, $"{packageId}.*.nupkg")
+			.Where(f => char.IsDigit(Path.GetFileName(f)[packageId.Length + 1]))
+			.ToArray();
+
 	/// <summary>
-	/// Generates a <c>nuget.config</c> that points to this local feed (highest priority)
-	/// plus <c>nuget.org</c> for transitive dependencies. Writes to the specified directory.
+	/// Maps EDOT packages exclusively to the local feed and uses <c>nuget.org</c> for dependencies.
 	/// </summary>
 	public void WriteNuGetConfig(string targetDirectory)
 	{
@@ -189,6 +220,15 @@ internal sealed class LocalNuGetFeed : IDisposable
 			    <add key="local-edot" value="{FeedPath}" />
 			    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
 			  </packageSources>
+			  <packageSourceMapping>
+			    <packageSource key="local-edot">
+			      <package pattern="Elastic.OpenTelemetry" />
+			      <package pattern="Elastic.OpenTelemetry.AutoInstrumentation" />
+			    </packageSource>
+			    <packageSource key="nuget.org">
+			      <package pattern="*" />
+			    </packageSource>
+			  </packageSourceMapping>
 			</configuration>
 			""";
 
@@ -201,6 +241,7 @@ internal sealed class LocalNuGetFeed : IDisposable
 	{
 		TryDeleteDirectory(FeedPath);
 		TryDeleteDirectory(_buildScratchPath);
+		TryDeleteDirectory(PackagesPath);
 	}
 
 	private static void TryDeleteDirectory(string path)
