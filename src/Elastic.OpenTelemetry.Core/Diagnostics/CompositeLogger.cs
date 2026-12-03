@@ -569,8 +569,10 @@ internal sealed class CompositeLogger : IDisposable, IAsyncDisposable, ILogger
 		if (_consoleLogger is not null && _consoleLogger.IsEnabled(logLevel))
 			_consoleLogger.Log(logLevel, eventId, state, exception, formatter);
 
-		if (_additionalLogger is not null && _additionalLogger.IsEnabled(logLevel))
-			_additionalLogger.Log(logLevel, eventId, state, exception, formatter);
+		// Read once: a stopping host or disposal can clear the field concurrently.
+		var additionalLogger = _additionalLogger;
+		if (additionalLogger is not null && additionalLogger.IsEnabled(logLevel))
+			additionalLogger.Log(logLevel, eventId, state, exception, formatter);
 	}
 
 	public void SetAdditionalLogger(ILogger logger, SdkActivationMethod activationMethod, ElasticOpenTelemetryComponents components)
@@ -584,8 +586,14 @@ internal sealed class CompositeLogger : IDisposable, IAsyncDisposable, ILogger
 		components.Logger.LogInformation("Added additional ILogger to composite logger.");
 
 		_additionalLogger = logger;
-		_additionalLogger.LogDistroPreamble(activationMethod, components);
+		logger.LogDistroPreamble(activationMethod, components);
 	}
+
+	/// <summary>
+	/// Detaches <paramref name="logger"/> if it is currently attached.
+	/// </summary>
+	internal void DetachAdditionalLogger(ILogger logger) =>
+		Interlocked.CompareExchange(ref _additionalLogger, null, logger);
 
 	internal bool HasAdditionalLogger => _additionalLogger is not null;
 

@@ -12,12 +12,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Elastic.OpenTelemetry.Hosting;
 
 /// <summary>
-/// Used to attempt to attach an additional logger, typically in ASP.NET Core scenarios, so that logs
-/// are written to any configured destinations.
+/// Connects shared components to the host's logging and shutdown lifecycle.
 /// </summary>
 internal sealed class ElasticOpenTelemetryService : IHostedLifecycleService
 {
 	private ElasticOpenTelemetryComponents? _components;
+	private ILogger? _hostLogger;
 	private readonly IServiceProvider _serviceProvider;
 
 	public ElasticOpenTelemetryService(IServiceProvider serviceProvider)
@@ -36,6 +36,7 @@ internal sealed class ElasticOpenTelemetryService : IHostedLifecycleService
 		if (BootstrapLogger.IsEnabled)
 			BootstrapLogger.Log($"{nameof(StartingAsync)}: Invoked.");
 
+		_hostLogger = logger;
 		_components = _serviceProvider.GetService<ElasticOpenTelemetryComponents>();
 		_components?.SetAdditionalLogger(logger, ElasticOpenTelemetry.ActivationMethod);
 
@@ -52,7 +53,9 @@ internal sealed class ElasticOpenTelemetryService : IHostedLifecycleService
 
 	public async Task StoppedAsync(CancellationToken cancellationToken)
 	{
-		if (_components is not null)
-			await _components.DisposeAsync().ConfigureAwait(false);
+		// Release this host only once; another host or an untracked use may still need the components.
+		var components = Interlocked.Exchange(ref _components, null);
+		if (components is not null)
+			await components.ReleaseHostedUseAsync(_hostLogger).ConfigureAwait(false);
 	}
 }

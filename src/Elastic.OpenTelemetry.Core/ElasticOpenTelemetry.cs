@@ -186,6 +186,9 @@ internal static class ElasticOpenTelemetry
 
 			components.Logger.LogBootstrapInvoked(invocationCount);
 
+			// Register once per service collection; uses without one have no tracked release on host stop.
+			components.RegisterUse(hosted: services is not null);
+
 			services?.AddSingleton(components);
 
 			return components;

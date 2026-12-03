@@ -18,6 +18,12 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 	// Guarded by ElasticOpenTelemetry.Lock.
 	private HttpServerCaptureSubscriber? _httpServerCaptureSubscriber;
 
+	// Guarded by ElasticOpenTelemetry.Lock. Counts service-collection registrations, not running hosts.
+	private int _hostRegistrationCount;
+
+	// Guarded by ElasticOpenTelemetry.Lock. Untracked uses prevent disposal on host stop.
+	private bool _hasUntrackedUses;
+
 	internal Guid InstanceId { get; } = Guid.NewGuid();
 
 	internal CompositeLogger Logger { get; }
@@ -29,6 +35,8 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 	/// The tracing policy read by EDOT's tracing callbacks. Frozen when these components are disposed.
 	/// </summary>
 	internal SettingsHolder<TraceRuntimeSettings> TraceSettings { get; }
+
+	internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
 	/// <summary>
 	/// The HTTP header-capture lifecycle for these components. Deactivated when these components are disposed.
@@ -142,6 +150,63 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 		}
 
 		subscriber.Subscribe();
+	}
+
+	/// <summary>
+	/// Registers a hosted use, or an untracked use that prevents disposal on host stop.
+	/// </summary>
+	/// <remarks>Callers must hold <see cref="ElasticOpenTelemetry.Lock"/>.</remarks>
+	internal void RegisterUse(bool hosted)
+	{
+		if (hosted)
+		{
+			_hostRegistrationCount++;
+		}
+		else
+		{
+			_hasUntrackedUses = true;
+		}
+	}
+
+	/// <summary>
+	/// Releases a hosted use, disposing these components unless another hosted or untracked use requires them.
+	/// </summary>
+	/// <remarks>Release each hosted use at most once.</remarks>
+	/// <param name="hostLogger">The stopping host's logger to detach, if attached.</param>
+	internal ValueTask ReleaseHostedUseAsync(ILogger? hostLogger)
+	{
+		// The host's logger may be disposed while shared components remain live.
+		if (hostLogger is not null)
+			Logger.DetachAdditionalLogger(hostLogger);
+
+		bool dispose;
+		int remainingHostRegistrations;
+		bool hasUntrackedUses;
+
+		using (ElasticOpenTelemetry.Lock.EnterScope())
+		{
+			if (_hostRegistrationCount > 0)
+				_hostRegistrationCount--;
+
+			remainingHostRegistrations = _hostRegistrationCount;
+			hasUntrackedUses = _hasUntrackedUses;
+			dispose = remainingHostRegistrations == 0 && !hasUntrackedUses;
+
+			// Stop bootstrap from handing out these components before they are disposed outside the lock.
+			if (dispose)
+				ElasticOpenTelemetry.SharedComponents.Remove(this);
+		}
+
+		if (dispose)
+			return DisposeAsync();
+
+		if (BootstrapLogger.IsEnabled)
+		{
+			BootstrapLogger.Log($"{nameof(ElasticOpenTelemetryComponents)}: Instance '{InstanceId}' not disposed on host stop." +
+				$" Remaining host registrations: {remainingHostRegistrations}. Has untracked uses: {hasUntrackedUses}.");
+		}
+
+		return default;
 	}
 
 	internal void SetAdditionalLogger(ILogger logger, SdkActivationMethod activationMethod)
