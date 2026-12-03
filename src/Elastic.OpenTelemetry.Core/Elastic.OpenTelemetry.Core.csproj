@@ -10,6 +10,9 @@
     <LangVersion>latest</LangVersion>
     <!-- NU1702: OpAmp targets net462/net10.0 only; TFM mismatch is expected since Core is source-only -->
     <NoWarn>$(NoWarn);NU1702</NoWarn>
+    <!-- IDE0005: source-only analysis lacks the consuming assemblies' references and generated types.
+         The linked sources are checked by Elastic.OpenTelemetry and AutoInstrumentation. -->
+    <NoWarn>$(NoWarn);IDE0005</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

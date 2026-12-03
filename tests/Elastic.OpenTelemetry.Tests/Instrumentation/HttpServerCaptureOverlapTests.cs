@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information
 
 using Elastic.OpenTelemetry.Instrumentation.Http;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using static Elastic.OpenTelemetry.Tests.Instrumentation.HttpCaptureTestSupport;
 

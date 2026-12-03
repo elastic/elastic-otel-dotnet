@@ -47,13 +47,26 @@ internal static class EnvironmentVariables
 	internal const string OTEL_SERVICE_NAME = nameof(OTEL_SERVICE_NAME);
 	internal const string OTEL_RESOURCE_ATTRIBUTES = nameof(OTEL_RESOURCE_ATTRIBUTES);
 
-	internal static readonly string[] SensitiveEnvironmentVariables =
+	// Sensitive variables that are read by the OpenTelemetry SDK rather than bound to one of our settings.
+	private static readonly string[] SensitiveSdkEnvironmentVariables =
 	[
 		OTEL_EXPORTER_OTLP_HEADERS,
 		OTEL_EXPORTER_OTLP_TRACES_HEADERS,
 		OTEL_EXPORTER_OTLP_METRICS_HEADERS,
-		OTEL_EXPORTER_OTLP_LOGS_HEADERS,
-		ELASTIC_OTEL_OPAMP_HEADERS
+		OTEL_EXPORTER_OTLP_LOGS_HEADERS
+	];
+
+	private static string[]? SensitiveVariables;
+
+	/// <summary>
+	/// The environment variables whose values must never be logged: those of the OpenTelemetry SDK that carry
+	/// credentials, and that of every setting in <see cref="ConfigSettings"/> declared with a redactor.
+	/// </summary>
+	// Resolved on first use, not in a field initialiser, so that initialising this type never depends on ConfigSettings.
+	internal static string[] SensitiveEnvironmentVariables => SensitiveVariables ??=
+	[
+		.. SensitiveSdkEnvironmentVariables,
+		.. ConfigSettings.All.Where(s => s.Redact is not null && s.EnvironmentVariable is not null).Select(s => s.EnvironmentVariable!)
 	];
 
 	/// <summary>

@@ -287,11 +287,9 @@ public class HttpServerCaptureConfigurationTests(ITestOutputHelper output)
 	{
 		var diagnostics = new List<ConfigParsingDiagnostic>();
 		var config = ConfigFrom(new() { [$"{RequestConfigKey}:0"] = "a,b", [$"{RequestConfigKey}:1"] = "c" });
-		var cell = new ConfigCell<string[]?>(RequestKey, null);
+		var names = ConfigurationParser.ReadHeaderNameList(config, RequestConfigKey, RequestKey, diagnostics);
 
-		new ConfigurationParser(config).ParseHeaderNameList(cell, diagnostics);
-
-		AssertNames(["c"], cell.Value);
+		AssertNames(["c"], names);
 		Assert.Equal(ConfigParsingDiagnosticKind.InvalidHeaderName, Assert.Single(diagnostics).Kind);
 	}
 
@@ -312,12 +310,8 @@ public class HttpServerCaptureConfigurationTests(ITestOutputHelper output)
 	public void IConfiguration_EmptyScalarOrEmptyArray_IsNotSet_AndLeavesLowerSourceUntouched(string? value)
 	{
 		var config = ConfigFrom(new() { [RequestConfigKey] = value });
-		var cell = new ConfigCell<string[]?>(RequestKey, null);
-		cell.AssignFromConfiguration(["from-lower"]);
-
-		new ConfigurationParser(config).ParseHeaderNameList(cell, []);
-
-		AssertNames(["from-lower"], cell.Value);
+		// Not set, so the binder assigns nothing and a lower-precedence source is left untouched.
+		Assert.Null(ConfigurationParser.ReadHeaderNameList(config, RequestConfigKey, RequestKey, []));
 	}
 
 	[Fact]
@@ -521,6 +515,23 @@ public class HttpServerCaptureConfigurationTests(ITestOutputHelper output)
 	}
 
 	// ----- Deferred parser diagnostics -----
+
+	[Theory]
+	[InlineData(RequestKey, false)]
+	[InlineData(RequestKey, true)]
+	[InlineData(ResponseKey, false)]
+	[InlineData(ResponseKey, true)]
+	public void IConfiguration_ParserDiagnostics_UseTheSettingName_NotTheFullConfigurationPath(string settingKey, bool array)
+	{
+		var configurationKey = $"Elastic:OpenTelemetry:{settingKey}" + (array ? ":0" : "");
+		var sut = new CompositeElasticOpenTelemetryOptions(ConfigFrom(new() { [configurationKey] = "bad name" }), new Hashtable());
+
+		var diagnostic = Assert.Single(sut.DeferredParsingDiagnostics);
+
+		Assert.Equal(settingKey, diagnostic.SettingKey);
+		Assert.Equal(ConfigSource.IConfiguration, diagnostic.Source);
+		Assert.Equal(ConfigParsingDiagnosticKind.InvalidHeaderName, diagnostic.Kind);
+	}
 
 	[Fact]
 	public void ParserDiagnostics_AreCollectedFromEverySource_WithSource()

@@ -128,7 +128,7 @@ public class HttpServerCaptureLifecycleTests
 
 	// ----- Disposal -----
 
-	public static TheoryData<bool> DisposalPaths => new() { false, true };
+	public static TheoryData<bool> DisposalPaths => [false, true];
 
 	[Theory]
 	[MemberData(nameof(DisposalPaths))]

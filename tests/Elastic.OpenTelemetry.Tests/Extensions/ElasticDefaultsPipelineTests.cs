@@ -801,7 +801,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Null(built.TracerProvider);
 		Assert.Null(built.MeterProvider);
 		Assert.Null(built.LoggerProvider);
-		Assert.DoesNotContain(built.Registered, d => d.ServiceType == typeof(Elastic.OpenTelemetry.Core.ElasticOpenTelemetryComponents));
+		Assert.DoesNotContain(built.Registered, d => d.ServiceType == typeof(ElasticOpenTelemetryComponents));
 	}
 
 	/// <summary>

@@ -13,7 +13,9 @@ namespace Elastic.OpenTelemetry.Processors;
 /// <summary> A processor that can mark spans as compressed/composite </summary>
 internal sealed class SpanCompressionProcessor : BaseProcessor<Activity>
 {
+#pragma warning disable IDE0028 // Collection expressions are unsupported for this type on .NET Framework and .NET Standard 2.0.
 	private readonly ConditionalWeakTable<Activity, Activity> _compressionBuffer = new();
+#pragma warning restore IDE0028
 
 	/// <inheritdoc cref="OnStart"/>
 	public override void OnStart(Activity data)

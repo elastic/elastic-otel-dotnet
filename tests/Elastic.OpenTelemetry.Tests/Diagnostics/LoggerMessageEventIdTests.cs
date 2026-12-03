@@ -2,11 +2,9 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
-using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Logging;
 
 namespace Elastic.OpenTelemetry.Tests.Diagnostics;
 
@@ -23,7 +21,7 @@ public class LoggerMessageEventIdTests
 		// The test assembly compiles against Elastic.OpenTelemetry which source-links
 		// Core, OpAmp, and OpAmp.Abstractions. All [LoggerMessage] methods end up in
 		// the same assembly and must have unique event IDs.
-		var assembly = typeof(Elastic.OpenTelemetry.Diagnostics.CompositeLogger).Assembly;
+		var assembly = typeof(OpenTelemetry.Diagnostics.CompositeLogger).Assembly;
 
 		var eventIds = assembly
 			.GetTypes()
@@ -163,7 +161,7 @@ public class LoggerMessageEventIdTests
 	private static List<(int Id, string? Name)> InvokeAllLoggerMessageMethods()
 	{
 		var logger = new EventIdCapturingLogger();
-		var assembly = typeof(Elastic.OpenTelemetry.Diagnostics.CompositeLogger).Assembly;
+		var assembly = typeof(OpenTelemetry.Diagnostics.CompositeLogger).Assembly;
 
 		var methods = assembly
 			.GetTypes()
