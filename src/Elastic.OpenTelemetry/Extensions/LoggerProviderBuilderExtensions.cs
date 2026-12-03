@@ -6,14 +6,9 @@ using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
-using Elastic.OpenTelemetry.Core.Diagnostics;
-using Elastic.OpenTelemetry.Diagnostics;
-using Elastic.OpenTelemetry.Exporters;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
-using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -35,12 +30,7 @@ public static class LoggerProviderBuilderExtensions
 	private static readonly RegistrationDiagnostics<LoggerProviderBuilder> Diagnostics = new(typeof(LoggerProviderBuilderExtensions));
 	private static readonly string ClassName = typeof(LoggerProviderBuilderExtensions).FullName ?? nameof(LoggerProviderBuilderExtensions);
 
-	/// <summary>
-	/// Used to track the number of times any variation of `WithElasticDefaults` is invoked by consuming
-	/// code across all <see cref="LoggerProviderBuilder"/> instances. This allows us to warn about potential
-	/// misconfigurations.
-	/// </summary>
-	private static int WithElasticDefaultsCallCount;
+	internal static readonly SignalDefaults<LoggerProviderBuilder> Defaults = new LogDefaults();
 
 	/// <summary>
 	/// Apply Elastic Distribution of OpenTelemetry (EDOT) .NET
@@ -119,6 +109,11 @@ public static class LoggerProviderBuilderExtensions
 	/// <para>
 	///   <b>Note:</b> If you wish to customise the <see cref="LoggerProviderBuilder"/> after the EDOT .NET defaults have been applied,
 	///   use the <paramref name="configureBuilder"/> action.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configureBuilder"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticDefaults(LoggerProviderBuilder)" path="/param[@name='builder']"/></param>
@@ -312,104 +307,29 @@ public static class LoggerProviderBuilderExtensions
 		CompositeElasticOpenTelemetryOptions? options,
 		ElasticOpenTelemetryComponents? components,
 		IServiceCollection? services,
-		in BuilderOptions<LoggerProviderBuilder> builderOptions)
+		in BuilderOptions<LoggerProviderBuilder> builderOptions) =>
+			SignalBuilder.WithElasticDefaults(builder, Defaults, options, components, services, builderOptions);
+
+	private sealed class LogDefaults : SignalDefaults<LoggerProviderBuilder>
 	{
-		var callCount = Interlocked.Increment(ref WithElasticDefaultsCallCount);
+		internal override Signals Signal => Signals.Logs;
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-		{
-			BootstrapLogger.Log($"{ClassName}.{nameof(WithElasticDefaultsCore)} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'." +
-				$" Invokation count: {callCount}.");
+		internal override void WithSignal(IOpenTelemetryBuilder builder, Action<LoggerProviderBuilder> configure) =>
+			builder.WithLogging(configure);
 
-			if (options is null)
-			{
-				BootstrapLogger.Log($"Invoked with `null` {nameof(CompositeElasticOpenTelemetryOptions)} instance.");
-			}
-			else
-			{
-				BootstrapLogger.Log($"Invoked with `{nameof(CompositeElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
-			}
+		internal override void ConfigureServices(LoggerProviderBuilder builder, Action<IServiceCollection> configure) =>
+			builder.ConfigureServices(configure);
 
-			if (components is null)
-			{
-				BootstrapLogger.Log($"Invoked with `null` {nameof(ElasticOpenTelemetryComponents)} instance.");
-			}
-			else
-			{
-				BootstrapLogger.Log($"Invoked with `{nameof(ElasticOpenTelemetryComponents)}` instance '{components.InstanceId}'.");
-			}
-
-			BootstrapLogger.Log($"Param `services` is {(services is null ? "`null`" : "not `null`")}");
-			BootstrapLogger.LogBuilderOptions(builderOptions, nameof(LoggerProviderBuilder), nameof(WithElasticDefaultsCore));
-		}
-
-		var logger = SignalBuilder.GetLogger(builder, components, options, services, null);
-		logger.LogCallerInfo(builderOptions);
-
-		if (callCount > 1)
-		{
-			logger.LogMultipleWithElasticDefaultsCallsWarning(callCount, nameof(LoggerProviderBuilder));
-		}
-		else
-		{
-			logger.LogWithElasticDefaultsCallCount(callCount, nameof(LoggerProviderBuilder));
-		}
-
-		return SignalBuilder.WithElasticDefaults(builder, options, components, services, builderOptions, ConfigureBuilder);
-
-		static void ConfigureBuilder(BuilderContext<LoggerProviderBuilder> builderContext)
-		{
-			var builder = builderContext.Builder;
-			var builderState = builderContext.BuilderState;
-			var components = builderState.Components;
-			var logger = components.Logger;
-			var services = builderContext.Services;
-
-			// FullName may return null so we fallback to Name when required.
-			var loggingProviderBuilderName = builder.GetType().FullName ?? builder.GetType().Name;
-
-			logger.LogConfiguringBuilder(loggingProviderBuilderName, builderState.InstanceIdentifier);
-
+		internal override void ConfigureResource(LoggerProviderBuilder builder, BuilderState builderState, IServiceCollection? services) =>
 			builder.ConfigureResource(r => r.WithElasticDefaults(builderState, services));
 
-			// When services is not null here, the options will have already been configured by the calling code so
-			// we don't need to do it again.
-			if (services is null)
-			{
-				builder.ConfigureServices(sc => sc.Configure<OtlpExporterOptions>(OtlpExporterDefaults.OtlpExporterOptions));
-				logger.LogConfiguredOtlpExporterOptions("logs");
-			}
+		internal override void AddOtlpExporter(LoggerProviderBuilder builder) => builder.AddOtlpExporter();
 
-			builder.ConfigureServices(sc => sc.Configure<OpenTelemetryLoggerOptions>(o => o.WithElasticDefaults(logger)));
+		internal override void ConfigureSignal(BuilderContext<LoggerProviderBuilder> builderContext)
+		{
+			var logger = builderContext.BuilderState.Components.Logger;
 
-			// Invoke any user-provided configuration.
-			var userProvidedConfigureBuilder = builderContext.BuilderOptions.UserProvidedConfigureBuilder;
-			if (userProvidedConfigureBuilder is not null)
-			{
-				userProvidedConfigureBuilder(builder);
-				logger.LogInvokedConfigureAction(loggingProviderBuilderName, builderState.InstanceIdentifier);
-			}
-
-			if (builderContext.BuilderOptions.DeferAddOtlpExporter)
-			{
-				// If a callee will register the OTLP exporter later, we skip adding it here.
-				logger.LogDeferredOtlpExporter(loggingProviderBuilderName, builderState.InstanceIdentifier);
-			}
-			else
-			{
-				if (components.Options.SkipOtlpExporter)
-				{
-					logger.LogSkippedOtlpExporter(nameof(Signals.Logs), loggingProviderBuilderName, builderState.InstanceIdentifier);
-				}
-				else
-				{
-					builder.AddOtlpExporter();
-					logger.LogAddedOtlpExporter(nameof(Signals.Logs), loggingProviderBuilderName, builderState.InstanceIdentifier);
-				}
-			}
-
-			logger.LogConfiguredSignalProvider(nameof(Signals.Logs), loggingProviderBuilderName, builderState.InstanceIdentifier);
+			builderContext.Builder.ConfigureServices(sc => sc.Configure<OpenTelemetryLoggerOptions>(o => o.WithElasticDefaults(logger)));
 		}
 	}
 }

@@ -103,7 +103,7 @@ internal static class ElasticTracerProviderBuilderExtensions
 		// This is sufficient as the configure method doesn't register anything but the resource, for now.
 		var builderOptions = new BuilderOptions<TracerProviderBuilder>();
 
-		return SignalBuilder.WithElasticDefaults(builder, components?.Options, components, services, builderOptions, ConfigureBuilder);
+		return SignalBuilder.ConfigureOnce(builder, components?.Options, components, services, builderOptions, ConfigureBuilder);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		static void ConfigureBuilder(BuilderContext<TracerProviderBuilder> builderContext)

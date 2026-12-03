@@ -81,6 +81,11 @@ public static class HostApplicationBuilderExtensions
 	///   Alternatively, the <see cref="ElasticOpenTelemetryOptions.SkipOtlpExporter"/> <see href="https://www.elastic.co/docs/reference/opentelemetry/edot-sdks/dotnet/configuration#skipotlpexporter">option</see>
 	///   can be used to prevent automatic addition of the OTLP exporter, allowing you to add it manually at a later stage.
 	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="AddElasticOpenTelemetry(IHostApplicationBuilder)" path="/param[@name='builder']"/></param>
 	/// <param name="configure">A <see cref="IOpenTelemetryBuilder"/> configuration <see cref="Action{T}" /> used to further customise
@@ -164,6 +169,11 @@ public static class HostApplicationBuilderExtensions
 	/// <para>
 	///   Alternatively, the <see cref="ElasticOpenTelemetryOptions.SkipOtlpExporter"/> <see href="https://www.elastic.co/docs/reference/opentelemetry/edot-sdks/dotnet/configuration#skipotlpexporter">option</see>
 	///   can be used to prevent automatic addition of the OTLP exporter, allowing you to add it manually at a later stage.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="AddElasticOpenTelemetry(IHostApplicationBuilder)" path="/param[@name='builder']"/></param>

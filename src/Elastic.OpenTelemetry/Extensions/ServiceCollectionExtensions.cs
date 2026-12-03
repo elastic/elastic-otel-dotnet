@@ -2,19 +2,16 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Core.Diagnostics;
 using Elastic.OpenTelemetry.Diagnostics;
-using Elastic.OpenTelemetry.Exporters;
 using Elastic.OpenTelemetry.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry;
-using OpenTelemetry.Exporter;
 
 // ReSharper disable once CheckNamespace
 #pragma warning disable IDE0130 // Namespace does not match folder structure
@@ -69,6 +66,13 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// <inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" />
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again on the same <see cref="IServiceCollection"/>,
+	///   the EDOT .NET defaults, including the OTLP exporter, are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
+	/// </remarks>
 	/// <param name="services">The <see cref="IServiceCollection"/> for adding services.</param>
 	/// <param name="configure">A <see cref="IOpenTelemetryBuilder"/> configuration action used to further customise
 	/// the OpenTelemetry SDK after Elastic Distribution of OpenTelemetry (EDOT) .NET defaults have been applied and
@@ -150,6 +154,13 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// <inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" />
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again on the same <see cref="IServiceCollection"/>,
+	///   the EDOT .NET defaults, including the OTLP exporter, are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
+	/// </remarks>
 	/// <param name="services"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" path="/param[@name='services']"/></param>
 	/// <param name="configure"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection, Action{IOpenTelemetryBuilder})" path="/param[@name='configure']"/></param>
 	/// <param name="options">
@@ -232,6 +243,13 @@ public static class ServiceCollectionExtensions
 	/// <summary>
 	/// <inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" />
 	/// </summary>
+	/// <remarks>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again on the same <see cref="IServiceCollection"/>,
+	///   the EDOT .NET defaults, including the OTLP exporter, are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
+	/// </remarks>
 	/// <param name="services"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection)" path="/param[@name='services']"/></param>
 	/// <param name="configuration"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection, IConfiguration)" path="/param[@name='configuration']"/></param>
 	/// <param name="configure"><inheritdoc cref="AddElasticOpenTelemetry(IServiceCollection, Action{IOpenTelemetryBuilder})" path="/param[@name='configure']"/></param>
@@ -322,9 +340,6 @@ public static class ServiceCollectionExtensions
 		{
 			SkipLogCallerInfo = true
 		};
-
-		services.Configure<OtlpExporterOptions>(OtlpExporterDefaults.OtlpExporterOptions);
-		logger.LogConfiguredOtlpExporterOptions("all signals");
 
 		var builder = services.AddOpenTelemetry().WithElasticDefaultsCore(options, nextBuilderOptions);
 

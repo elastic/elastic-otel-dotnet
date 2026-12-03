@@ -9,9 +9,7 @@ using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
-using Elastic.OpenTelemetry.Core.Diagnostics;
 using Elastic.OpenTelemetry.Diagnostics;
-using Elastic.OpenTelemetry.Exporters;
 using Elastic.OpenTelemetry.Instrumentation;
 #if NETFRAMEWORK
 using Elastic.OpenTelemetry.Instrumentation.Http;
@@ -20,7 +18,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -39,7 +36,7 @@ public static class TracerProviderBuilderExtensions
 	// Captures the calling overload for diagnostics and creates its builder options.
 	private static readonly RegistrationDiagnostics<TracerProviderBuilder> Diagnostics = new(typeof(TracerProviderBuilderExtensions));
 
-	private static int WithElasticDefaultsCallCount;
+	internal static readonly SignalDefaults<TracerProviderBuilder> Defaults = new TraceDefaults();
 
 	/// <summary>
 	/// Apply Elastic Distribution of OpenTelemetry (EDOT) .NET
@@ -118,6 +115,11 @@ public static class TracerProviderBuilderExtensions
 	/// <para>
 	///   <b>Note:</b> If you wish to customise the <see cref="TracerProviderBuilder"/> after the EDOT .NET defaults have been applied,
 	///   use the <paramref name="configureBuilder"/> action.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configureBuilder"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticDefaults(TracerProviderBuilder)" path="/param[@name='builder']"/></param>
@@ -311,147 +313,79 @@ public static class TracerProviderBuilderExtensions
 		CompositeElasticOpenTelemetryOptions? options,
 		ElasticOpenTelemetryComponents? components,
 		IServiceCollection? services,
-		in BuilderOptions<TracerProviderBuilder> builderOptions)
+		in BuilderOptions<TracerProviderBuilder> builderOptions) =>
+			SignalBuilder.WithElasticDefaults(builder, Defaults, options, components, services, builderOptions);
+
+	private sealed class TraceDefaults : SignalDefaults<TracerProviderBuilder>
 	{
-		var callCount = Interlocked.Increment(ref WithElasticDefaultsCallCount);
+		internal override Signals Signal => Signals.Traces;
 
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
+		internal override void WithSignal(IOpenTelemetryBuilder builder, Action<TracerProviderBuilder> configure) =>
+			builder.WithTracing(configure);
+
+		internal override void ConfigureServices(TracerProviderBuilder builder, Action<IServiceCollection> configure) =>
+			builder.ConfigureServices(configure);
+
+		internal override void ConfigureResource(TracerProviderBuilder builder, BuilderState builderState, IServiceCollection? services) =>
+			builder.ConfigureResource(r => r.WithElasticDefaults(builderState, services));
+
+		internal override void AddOtlpExporter(TracerProviderBuilder builder) => builder.AddOtlpExporter();
+
+		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "The call to AssemblyScanning.AddInstrumentationViaReflection` " +
+			"is guarded by a RuntimeFeature.IsDynamicCodeSupported` check and, therefore, this method is safe to call in AoT scenarios.")]
+		internal override void ConfigureSignal(BuilderContext<TracerProviderBuilder> builderContext)
 		{
-			BootstrapLogger.Log($"{nameof(TracerProviderBuilderExtensions)}.{nameof(WithElasticDefaultsCore)} invoked on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'." +
-				$" Invokation count: {callCount}.");
+			var builder = builderContext.Builder;
+			var builderState = builderContext.BuilderState;
+			var components = builderState.Components;
+			var logger = components.Logger;
 
-			if (options is null)
+#if NET
+			// FullName may return null so we fallback to Name when required.
+			var tracerProviderBuilderName = builder.GetType().FullName ?? builder.GetType().Name;
+
+			// .NET 9 introduced semantic convention compatible instrumentation in System.Net.Http so it's recommended to no longer
+			// use the contrib instrumentation. We don't bring in the dependency for .NET 9+. However, if the consuming app depends
+			// on it, it will be assumed that the user prefers it and therefore we allow the assembly scanning to add it. We don't
+			// add the native source to avoid doubling up on spans.
+			if (SignalBuilder.InstrumentationAssemblyExists("OpenTelemetry.Instrumentation.Http.dll"))
 			{
-				BootstrapLogger.Log($"Invoked with `null` {nameof(CompositeElasticOpenTelemetryOptions)} instance.");
+				logger.LogHttpInstrumentationFound("trace", tracerProviderBuilderName, builderState.InstanceIdentifier);
+
+				if (!RuntimeFeature.IsDynamicCodeSupported)
+					logger.LogWarning("The OpenTelemetry.Instrumentation.Http.dll was found alongside the executing assembly. " +
+						"When using Native AOT publishing on .NET, the trace instrumentation is not registered automatically. Either register it manually, " +
+						"or remove the dependency so that the native `System.Net.Http` instrumentation (available in .NET 9) is observed instead.");
 			}
 			else
 			{
-				BootstrapLogger.Log($"Invoked with `{nameof(CompositeElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
+				ElasticTracerProviderBuilderExtensions.AddActivitySourceWithLogging(builder, logger, "System.Net.Http", builderState.InstanceIdentifier);
 			}
-
-			if (components is null)
-			{
-				BootstrapLogger.Log($"Invoked with `null` {nameof(ElasticOpenTelemetryComponents)} instance.");
-			}
-			else
-			{
-				BootstrapLogger.Log($"Invoked with `{nameof(ElasticOpenTelemetryComponents)}` instance '{components.InstanceId}'.");
-			}
-
-			BootstrapLogger.Log($"Param `services` is {(services is null ? "`null`" : "not `null`")}");
-			BootstrapLogger.LogBuilderOptions(builderOptions, nameof(TracerProviderBuilderExtensions), nameof(WithElasticDefaultsCore));
-		}
-
-		var logger = SignalBuilder.GetLogger(builder, components, options, services, null);
-		logger.LogCallerInfo(builderOptions);
-
-		if (callCount > 1)
-		{
-			logger.LogMultipleWithElasticDefaultsCallsWarning(callCount, nameof(TracerProviderBuilder));
-		}
-		else
-		{
-			logger.LogWithElasticDefaultsCallCount(callCount, nameof(TracerProviderBuilder));
-		}
-
-		return SignalBuilder.WithElasticDefaults(builder, options, components, services, builderOptions, ConfigureBuilder);
-	}
-
-	[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "The call to AssemblyScanning.AddInstrumentationViaReflection` " +
-		"is guarded by a RuntimeFeature.IsDynamicCodeSupported` check and, therefore, this method is safe to call in AoT scenarios.")]
-	private static void ConfigureBuilder(BuilderContext<TracerProviderBuilder> builderContext)
-	{
-		var builder = builderContext.Builder;
-		var builderState = builderContext.BuilderState;
-		var components = builderState.Components;
-		var logger = components.Logger;
-		var services = builderContext.Services;
-
-		// FullName may return null so we fallback to Name when required.
-		var tracerProviderBuilderName = builder.GetType().FullName ?? builder.GetType().Name;
-
-		logger.LogConfiguringBuilder(tracerProviderBuilderName, builderState.InstanceIdentifier);
-
-		builder.ConfigureResource(r => r.WithElasticDefaults(builderState, services));
-
-		// When services is not null here, the options will have already been configured by the calling code so
-		// we don't need to do it again.
-		if (services is null)
-		{
-			builder.ConfigureServices(sc => sc.Configure<OtlpExporterOptions>(OtlpExporterDefaults.OtlpExporterOptions));
-			logger.LogConfiguredOtlpExporterOptions("traces");
-		}
-
-#if NET
-		// .NET 9 introduced semantic convention compatible instrumentation in System.Net.Http so it's recommended to no longer
-		// use the contrib instrumentation. We don't bring in the dependency for .NET 9+. However, if the consuming app depends
-		// on it, it will be assumed that the user prefers it and therefore we allow the assembly scanning to add it. We don't
-		// add the native source to avoid doubling up on spans.
-		if (SignalBuilder.InstrumentationAssemblyExists("OpenTelemetry.Instrumentation.Http.dll"))
-		{
-			logger.LogHttpInstrumentationFound("trace", tracerProviderBuilderName, builderState.InstanceIdentifier);
-
-			if (!RuntimeFeature.IsDynamicCodeSupported)
-				logger.LogWarning("The OpenTelemetry.Instrumentation.Http.dll was found alongside the executing assembly. " +
-					"When using Native AOT publishing on .NET, the trace instrumentation is not registered automatically. Either register it manually, " +
-					"or remove the dependency so that the native `System.Net.Http` instrumentation (available in .NET 9) is observed instead.");
-		}
-		else
-		{
-			Trace.ElasticTracerProviderBuilderExtensions.AddActivitySourceWithLogging(builder, logger, "System.Net.Http", builderState.InstanceIdentifier);
-		}
 #endif
 
-		Trace.ElasticTracerProviderBuilderExtensions.AddActivitySourceWithLogging(builder, logger, "Elastic.Transport", builderState.InstanceIdentifier);
+			ElasticTracerProviderBuilderExtensions.AddActivitySourceWithLogging(builder, logger, "Elastic.Transport", builderState.InstanceIdentifier);
 
 #if NET
-		if (RuntimeFeature.IsDynamicCodeSupported)
+			if (RuntimeFeature.IsDynamicCodeSupported)
 #endif
-		{
-			SignalBuilder.AddInstrumentationViaReflection(builder, components, ContribTraceInstrumentation.GetReflectionInstrumentationAssemblies(), builderState.InstanceIdentifier);
+			{
+				SignalBuilder.AddInstrumentationViaReflection(builder, components, ContribTraceInstrumentation.GetReflectionInstrumentationAssemblies(), builderState.InstanceIdentifier);
 
-			// This is special-cased because we need to register additional options to ensure we capture exceptions by default
-			// This improves the UI experience as requests which cause an exception are highlighted in the UI and users can view the
-			// log generated from the span event.
-			AddAspNetCoreInstrumentation(builder, builderState);
+				// This is special-cased because we need to register additional options to ensure we capture exceptions by default
+				// This improves the UI experience as requests which cause an exception are highlighted in the UI and users can view the
+				// log generated from the span event.
+				AddAspNetCoreInstrumentation(builder, builderState);
 
 #if NETFRAMEWORK
-			// Special-cased: instrumentation registration is gated by assembly scanning, whereas EDOT's capture options
-			// configuration is independent of it so that manually registered instrumentation also captures headers.
-			AddAspNetInstrumentation(builder, builderState);
-			ConfigureAspNetHeaderCapture(builder, builderState);
+				// Special-cased: instrumentation registration is gated by assembly scanning, whereas EDOT's capture options
+				// configuration is independent of it so that manually registered instrumentation also captures headers.
+				AddAspNetInstrumentation(builder, builderState);
+				ConfigureAspNetHeaderCapture(builder, builderState);
 #endif
-		}
-
-		Trace.ElasticTracerProviderBuilderExtensions.AddElasticProcessorsCore(builder, builderState, null, services);
-
-		var userProvidedConfigureBuilder = builderContext.BuilderOptions.UserProvidedConfigureBuilder;
-		if (userProvidedConfigureBuilder is not null)
-		{
-			userProvidedConfigureBuilder(builder);
-			logger.LogInvokedConfigureAction(tracerProviderBuilderName, builderState.InstanceIdentifier);
-		}
-
-		// If a callee will register the OTLP exporter later, we skip adding it here.
-		if (builderContext.BuilderOptions.DeferAddOtlpExporter)
-		{
-			logger.LogDeferredOtlpExporter(tracerProviderBuilderName, builderState.InstanceIdentifier);
-		}
-		else
-		{
-			if (components.Options.SkipOtlpExporter)
-			{
-				logger.LogSkippedOtlpExporter(nameof(Signals.Traces), tracerProviderBuilderName, builderState.InstanceIdentifier);
 			}
-			else
-			{
-				builder.AddOtlpExporter();
-				logger.LogAddedOtlpExporter(nameof(Signals.Traces), tracerProviderBuilderName, builderState.InstanceIdentifier);
-			}
-		}
 
-		logger.LogConfiguredSignalProvider(nameof(Signals.Traces), tracerProviderBuilderName, builderState.InstanceIdentifier);
+			ElasticTracerProviderBuilderExtensions.AddElasticProcessorsCore(builder, builderState, null, builderContext.Services);
+		}
 	}
 
 	[UnconditionalSuppressMessage("DynamicCode", "IL2026", Justification = "The call to this method is guarded by a RuntimeFeature.IsDynamicCodeSupported` " +

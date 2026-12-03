@@ -6,8 +6,6 @@ using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
-using Elastic.OpenTelemetry.Core.Diagnostics;
-using Elastic.OpenTelemetry.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -31,11 +29,15 @@ public static class OpenTelemetryBuilderExtensions
 	private static readonly RegistrationDiagnostics<IOpenTelemetryBuilder> Diagnostics = new(typeof(OpenTelemetryBuilderExtensions));
 
 	/// <summary>
-	/// Used to track the number of times any variation of `WithElasticDefaults` is invoked by consuming
-	/// code across all <see cref="IOpenTelemetryBuilder"/> instances. This allows us to warn about potential
-	/// misconfigurations.
+	/// The signals which EDOT applies defaults to through the <see cref="IOpenTelemetryBuilder"/>, in the order
+	/// in which they are applied.
 	/// </summary>
-	private static int WithElasticDefaultsCallCount;
+	private static readonly SignalDefaults[] AllSignalDefaults =
+	[
+		TracerProviderBuilderExtensions.Defaults,
+		MeterProviderBuilderExtensions.Defaults,
+		LoggerProviderBuilderExtensions.Defaults
+	];
 
 	/// <summary>
 	/// Enables collection of all signals using Elastic Distribution of OpenTelemetry .NET
@@ -96,6 +98,11 @@ public static class OpenTelemetryBuilderExtensions
 	/// <para>
 	///   The <c>WithElasticDefaults</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configureBuilder"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder">The <see cref="IOpenTelemetryBuilder"/> being configured.</param>
@@ -343,6 +350,11 @@ public static class OpenTelemetryBuilderExtensions
 	///   The <c>WithElasticLogging</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
 	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticDefaults(IOpenTelemetryBuilder)" path="/param[@name='builder']"/></param>
 	/// <param name="configure">
@@ -434,6 +446,11 @@ public static class OpenTelemetryBuilderExtensions
 	/// <para>
 	///   The <c>WithElasticMetrics</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
+	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
 	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticDefaults(IOpenTelemetryBuilder)" path="/param[@name='builder']"/></param>
@@ -604,6 +621,11 @@ public static class OpenTelemetryBuilderExtensions
 	///   The <c>WithElasticTracing</c> methods are primarily intended for advanced scenarios, non-host-based applications or when developing
 	///   libraries that need to customize the OpenTelemetry configuration.
 	/// </para>
+	/// <para>
+	///   <b>Note:</b> The <paramref name="configure"/> action runs on every call. When this method is called again and the EDOT .NET defaults,
+	///   including the OTLP exporter, have already been applied, they are not applied a second time. The action of the repeated call still runs,
+	///   and anything it registers is added after the OTLP exporter which the first call added.
+	/// </para>
 	/// </remarks>
 	/// <param name="builder"><inheritdoc cref="WithElasticTracing(IOpenTelemetryBuilder)" path="/param[@name='builder']"/></param>
 	/// <param name="configure">
@@ -722,143 +744,6 @@ public static class OpenTelemetryBuilderExtensions
 	internal static IOpenTelemetryBuilder WithElasticDefaultsCore(
 		this IOpenTelemetryBuilder builder,
 		CompositeElasticOpenTelemetryOptions options,
-		in BuilderOptions<IOpenTelemetryBuilder> builderOptions)
-	{
-		var callCount = Interlocked.Increment(ref WithElasticDefaultsCallCount);
-
-		// We don't capture the stack trace here as we'll have that logged deeper in the call stack if needed.
-		if (BootstrapLogger.IsEnabled)
-		{
-			BootstrapLogger.Log($"{nameof(OpenTelemetryBuilderExtensions)}.{nameof(WithElasticDefaultsCore)} invoked " +
-				$"on builder with object hash '{RuntimeHelpers.GetHashCode(builder)}'. Invokation count: {callCount}." +
-				$"{Environment.NewLine}    Invoked with `{nameof(CompositeElasticOpenTelemetryOptions)}` instance '{options.InstanceId}'.");
-			BootstrapLogger.LogBuilderOptions(builderOptions, nameof(OpenTelemetryBuilderExtensions), nameof(WithElasticDefaultsCore));
-		}
-
-		// FullName may return null so we fallback to Name when required.
-		var providerBuilderName = builder.GetType().FullName ?? builder.GetType().Name;
-
-		var logger = SignalBuilder.GetLogger(builder, null, options, builder.Services, null);
-		logger.LogCallerInfo(builderOptions);
-
-		if (callCount > 1)
-		{
-			logger.LogMultipleWithElasticDefaultsCallsWarning(callCount, providerBuilderName);
-		}
-
-		// If for some reason `WithElasticDefaults` is invoked with the `Signals` option set to
-		// none, we skip bootstrapping entirely. We log this as a warning since it's best to
-		// simply not call `WithElasticDefaults` in this scenario and it may indicate a misconfiguration.
-		if (options.Signals == Signals.None)
-		{
-			logger.LogSkippingBootstrapWarning();
-			return builder;
-		}
-
-		SignalBuilder.WithElasticDefaults(builder, options, null, builder.Services, builderOptions, ConfigureBuilder);
-
-		return builder;
-	}
-
-	private static void ConfigureBuilder(BuilderContext<IOpenTelemetryBuilder> builderContext)
-	{
-		var builder = builderContext.Builder;
-		var components = builderContext.BuilderState.Components;
-		var options = builderContext.BuilderState.Components.Options;
-		var builderState = builderContext.BuilderState;
-		var services = builderContext.Services;
-
-		// Configure tracing, if the signal is enabled.
-		if (options.Signals.HasFlagFast(Signals.Traces))
-		{
-			// When the user has provided their own configuration callback for the IOpenTelemetryBuilder
-			// we don't want WithElasticDefaults for the TracerProviderBuilder to add the OTLP exporter so
-			// we defer it until after this method runs the user-provided callback.
-			var builderOptions = new BuilderOptions<TracerProviderBuilder>
-			{
-				DeferAddOtlpExporter = builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null,
-				SkipLogCallerInfo = builderContext.BuilderOptions.SkipLogCallerInfo
-			};
-
-			builder.WithTracing(tpb => tpb.WithElasticDefaultsCore(components.Options, components, services, builderOptions));
-		}
-		else
-		{
-			components.Logger.LogSignalDisabled(Signals.Traces.ToString().ToLower(),
-				nameof(IOpenTelemetryBuilder), builderState.InstanceIdentifier);
-		}
-
-		if (options.Signals.HasFlagFast(Signals.Metrics))
-		{
-			// When the user has provided their own configuration callback for the IOpenTelemetryBuilder
-			// we don't want WithElasticDefaults for the MeterProviderBuilder to add the OTLP exporter so
-			// we defer it until after this method runs the user-provided callback.
-			var builderOptions = new BuilderOptions<MeterProviderBuilder>
-			{
-				DeferAddOtlpExporter = builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null,
-				SkipLogCallerInfo = builderContext.BuilderOptions.SkipLogCallerInfo
-			};
-
-			builder.WithMetrics(mpb => mpb.WithElasticDefaultsCore(components.Options, components, builder.Services, builderOptions));
-		}
-		else
-		{
-			components.Logger.LogSignalDisabled(Signals.Metrics.ToString().ToLower(),
-				nameof(IOpenTelemetryBuilder), builderState.InstanceIdentifier);
-		}
-
-		if (options.Signals.HasFlagFast(Signals.Logs))
-		{
-			// When the user has provided their own configuration callback for the IOpenTelemetryBuilder
-			// we don't want WithElasticDefaults for the MeterProviderBuilder to add the OTLP exporter so
-			// we defer it until after this method runs the user-provided callback.
-			var builderOptions = new BuilderOptions<LoggerProviderBuilder>
-			{
-				DeferAddOtlpExporter = builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null,
-				SkipLogCallerInfo = builderContext.BuilderOptions.SkipLogCallerInfo
-			};
-
-			builder.WithLogging(lpb => lpb.WithElasticDefaultsCore(components.Options, components, builder.Services, builderOptions));
-		}
-		else
-		{
-			components.Logger.LogSignalDisabled(Signals.Logs.ToString().ToLower(),
-				nameof(IOpenTelemetryBuilder), builderState.InstanceIdentifier);
-		}
-
-		// FullName may return null so we fallback to Name when required.
-		var builderTypeName = builder.GetType().FullName ?? builder.GetType().Name;
-
-		if (builderContext.BuilderOptions.UserProvidedConfigureBuilder is not null)
-		{
-			// Run the user-provided builder configuration after the EDOT defaults have been applied.
-			builderContext.BuilderOptions.UserProvidedConfigureBuilder(builder);
-			components.Logger.LogInvokedConfigureAction(builderTypeName, builderState.InstanceIdentifier);
-
-			// Add OTLP exporters (if enabled) after user-provided configuration
-			HandleOtlpExporter(Signals.Traces, b => b.WithTracing(tpb => tpb.AddOtlpExporter()));
-			HandleOtlpExporter(Signals.Metrics, b => b.WithMetrics(tpb => tpb.AddOtlpExporter()));
-			HandleOtlpExporter(Signals.Logs, b => b.WithLogging(tpb => tpb.AddOtlpExporter()));
-		}
-
-		void HandleOtlpExporter(Signals signal, Action<IOpenTelemetryBuilder> configure)
-		{
-			// If the signal is enabled and the user provided their own configuration callback,
-			// we need to ensure the OTLP exporter is added after running the user-provided callback.
-			if (options.Signals.HasFlagFast(signal))
-			{
-				if (builderState.Components.Options.SkipOtlpExporter)
-				{
-					components.Logger.LogSkippedOtlpExporter(signal.ToString(), builderTypeName, builderState.InstanceIdentifier);
-				}
-				else
-				{
-					configure(builder);
-					components.Logger.LogAddedOtlpExporter(signal.ToString(), builderTypeName, builderState.InstanceIdentifier);
-				}
-			}
-
-			// NOTE: We don't log signal disabled here since that will already have been logged above.
-		}
-	}
+		in BuilderOptions<IOpenTelemetryBuilder> builderOptions) =>
+			SignalBuilder.WithElasticDefaults(builder, options, builderOptions, AllSignalDefaults);
 }

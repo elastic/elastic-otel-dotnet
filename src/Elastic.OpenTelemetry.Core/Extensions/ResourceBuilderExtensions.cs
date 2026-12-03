@@ -45,7 +45,7 @@ internal static class ResourceBuilderExtensions
 
 		var builderOptions = new BuilderOptions<ResourceBuilder>();
 
-		return SignalBuilder.WithElasticDefaults(builder, components.Options, components, services, builderOptions,
+		return SignalBuilder.ConfigureOnce(builder, components.Options, components, services, builderOptions,
 			(BuilderContext<ResourceBuilder> builderContext) =>
 			{
 				var builderState = builderContext.BuilderState;
@@ -68,10 +68,13 @@ internal static class ResourceBuilderExtensions
 					}
 				}
 
-				// Ensures that environment variables are added last so they can override any previously set attributes.
-				builder.AddEnvironmentVariableDetector();
-
+				// The SDK merges resources in the order they are added and the later one wins. The order here is therefore
+				// the precedence, lowest to highest: the detectors supplied by the caller (the host, process and contrib
+				// detectors on the NuGet path), then the environment variables (`OTEL_RESOURCE_ATTRIBUTES` and
+				// `OTEL_SERVICE_NAME`), then application code, which runs in the user callback after this configuration.
 				configure?.Invoke(builder, builderState);
+
+				builder.AddEnvironmentVariableDetector();
 			});
 	}
 }
