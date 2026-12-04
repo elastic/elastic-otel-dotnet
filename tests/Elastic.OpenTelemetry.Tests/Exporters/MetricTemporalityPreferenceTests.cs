@@ -2,8 +2,10 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
+using Elastic.OpenTelemetry.Exporters;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
+using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 
 namespace Elastic.OpenTelemetry.Tests.Exporters;
@@ -13,6 +15,7 @@ namespace Elastic.OpenTelemetry.Tests.Exporters;
 /// must win over that default. The SDK applies the configured value after the <c>Configure</c> callbacks (including
 /// the EDOT default), so these tests pin that behaviour against SDK upgrades.
 /// </summary>
+[Collection("CompositeLoggerSingleton")] // mutates process environment variables
 public class MetricTemporalityPreferenceTests
 {
 	private const string Setting = "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE";
@@ -35,6 +38,44 @@ public class MetricTemporalityPreferenceTests
 		var options = ResolveReaderOptions(value);
 
 		Assert.Equal(expected, options.TemporalityPreference);
+	}
+
+	/// <summary>
+	/// The auto-instrumentation profiler calls the plugin from inside <c>AddOtlpExporter((exporter, reader) => ...)</c>,
+	/// after the SDK has already populated the reader options from the environment. The plugin forwards to
+	/// <see cref="MetricReaderDefaults"/>, so this reproduces that call shape.
+	/// </summary>
+	[Theory]
+	[InlineData(null, MetricReaderTemporalityPreference.Delta)]
+	[InlineData("", MetricReaderTemporalityPreference.Delta)]
+	[InlineData("bogus", MetricReaderTemporalityPreference.Delta)]
+	[InlineData("delta", MetricReaderTemporalityPreference.Delta)]
+	[InlineData("cumulative", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("CUMULATIVE", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("lowmemory", MetricReaderTemporalityPreference.LowMemory)]
+	public void AutoInstrumentationCallShape_HonoursTheEnvironmentVariable(string? value, MetricReaderTemporalityPreference expected)
+	{
+		var previous = Environment.GetEnvironmentVariable(Setting);
+		Environment.SetEnvironmentVariable(Setting, value);
+
+		try
+		{
+			MetricReaderTemporalityPreference? actual = null;
+
+			using var provider = Sdk.CreateMeterProviderBuilder()
+				.AddOtlpExporter((OtlpExporterOptions _, MetricReaderOptions reader) =>
+				{
+					MetricReaderDefaults.MetricReaderOptions(reader);
+					actual = reader.TemporalityPreference;
+				})
+				.Build();
+
+			Assert.Equal(expected, actual);
+		}
+		finally
+		{
+			Environment.SetEnvironmentVariable(Setting, previous);
+		}
 	}
 
 	private static MetricReaderOptions ResolveReaderOptions(string? preference)
