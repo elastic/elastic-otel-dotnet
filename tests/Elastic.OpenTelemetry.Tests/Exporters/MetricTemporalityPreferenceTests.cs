@@ -69,7 +69,7 @@ public class MetricTemporalityPreferenceTests
 	/// <summary>
 	/// The auto-instrumentation profiler calls the plugin from inside <c>AddOtlpExporter((exporter, reader) => ...)</c>,
 	/// after the SDK has already populated the reader options from the environment. The plugin forwards to
-	/// <see cref="MetricReaderDefaults"/>, so this reproduces that call shape.
+	/// <see cref="MetricReaderDefaults.ProfilerMetricReaderOptions"/>, so this reproduces that call shape.
 	/// </summary>
 	[Theory]
 	[InlineData(null, MetricReaderTemporalityPreference.Delta)]
@@ -91,7 +91,7 @@ public class MetricTemporalityPreferenceTests
 			using var provider = Sdk.CreateMeterProviderBuilder()
 				.AddOtlpExporter((OtlpExporterOptions _, MetricReaderOptions reader) =>
 				{
-					MetricReaderDefaults.MetricReaderOptions(reader);
+					MetricReaderDefaults.ProfilerMetricReaderOptions(reader);
 					actual = reader.TemporalityPreference;
 				})
 				.Build();
@@ -137,7 +137,7 @@ public class MetricTemporalityPreferenceTests
 				{
 					// What the profiler does in file-based mode: the file's value (cumulative when omitted).
 					reader.TemporalityPreference = MetricReaderTemporalityPreference.Cumulative;
-					MetricReaderDefaults.MetricReaderOptions(reader);
+					MetricReaderDefaults.ProfilerMetricReaderOptions(reader);
 					actual = reader.TemporalityPreference;
 				})
 				.Build();

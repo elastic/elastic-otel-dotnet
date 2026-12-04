@@ -20,19 +20,29 @@ internal static class MetricReaderDefaults
 
 	private const string TemporalityPreferenceVariable = "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE";
 
-	internal static void MetricReaderOptions(MetricReaderOptions options)
+	/// <summary>
+	/// The NuGet default. The SDK applies any preference from the injected <c>IConfiguration</c> after this callback,
+	/// so it is always safe to set, and the process environment must not be consulted here.
+	/// </summary>
+	internal static void MetricReaderOptions(MetricReaderOptions options) =>
+		options.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
+
+	/// <summary>
+	/// The auto-instrumentation default. The profiler reads its settings from the process environment and populates
+	/// the options before invoking the plugin, so the EDOT default applies only when the profiler had nothing to apply.
+	/// </summary>
+	internal static void ProfilerMetricReaderOptions(MetricReaderOptions options)
 	{
 		// With declarative configuration the profiler has already applied the file's value (the file overrides
 		// environment variables), so there is nothing for the EDOT default to fill in.
 		if (Environment.GetEnvironmentVariable(DeclarativeConfigurationEnabledVariable) == "true")
 			return;
 
-		// The auto-instrumentation profiler invokes the plugin after the SDK has populated the options from the
-		// environment, so an explicit preference must not be overwritten with the EDOT default.
+		// An explicit preference has already been applied by the SDK and must not be overwritten.
 		if (IsKnownPreference(Environment.GetEnvironmentVariable(TemporalityPreferenceVariable)))
 			return;
 
-		options.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
+		MetricReaderOptions(options);
 	}
 
 	// Mirrors the values the SDK accepts. Anything else is ignored by the SDK, so the EDOT default still applies.
