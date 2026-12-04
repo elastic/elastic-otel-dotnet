@@ -78,6 +78,53 @@ public class MetricTemporalityPreferenceTests
 		}
 	}
 
+	/// <summary>
+	/// With declarative (file-based) configuration the profiler sets the reader's temporality from the file before
+	/// invoking the plugin, and the file overrides environment variables. The plugin must leave it alone. Only the
+	/// exact value <c>true</c> of the enabled flag switches the profiler to the file, and <c>OTEL_CONFIG_FILE</c>
+	/// on its own does not.
+	/// </summary>
+	[Theory]
+	[InlineData("true", null, MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("true", "delta", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("true", "bogus", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("false", null, MetricReaderTemporalityPreference.Delta)]
+	[InlineData("TRUE", null, MetricReaderTemporalityPreference.Delta)]
+	[InlineData(null, null, MetricReaderTemporalityPreference.Delta)]
+	public void AutoInstrumentationCallShape_LeavesTheFileValueAlone_WhenDeclarativeConfigurationIsEnabled(
+		string? enabledFlag, string? environmentPreference, MetricReaderTemporalityPreference expected)
+	{
+		const string enabledVariable = "OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED";
+		const string fileVariable = "OTEL_CONFIG_FILE";
+
+		var previous = new[] { Setting, enabledVariable, fileVariable }.ToDictionary(v => v, Environment.GetEnvironmentVariable);
+		Environment.SetEnvironmentVariable(Setting, environmentPreference);
+		Environment.SetEnvironmentVariable(enabledVariable, enabledFlag);
+		Environment.SetEnvironmentVariable(fileVariable, "config.yaml");
+
+		try
+		{
+			MetricReaderTemporalityPreference? actual = null;
+
+			using var provider = Sdk.CreateMeterProviderBuilder()
+				.AddOtlpExporter((OtlpExporterOptions _, MetricReaderOptions reader) =>
+				{
+					// What the profiler does in file-based mode: the file's value (cumulative when omitted).
+					reader.TemporalityPreference = MetricReaderTemporalityPreference.Cumulative;
+					MetricReaderDefaults.MetricReaderOptions(reader);
+					actual = reader.TemporalityPreference;
+				})
+				.Build();
+
+			Assert.Equal(expected, actual);
+		}
+		finally
+		{
+			foreach (var (variable, value) in previous)
+				Environment.SetEnvironmentVariable(variable, value);
+		}
+	}
+
 	private static MetricReaderOptions ResolveReaderOptions(string? preference)
 	{
 		var values = new Dictionary<string, string?>();
