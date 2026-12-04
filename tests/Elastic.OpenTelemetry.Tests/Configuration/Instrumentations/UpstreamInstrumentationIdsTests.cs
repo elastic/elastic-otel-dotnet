@@ -2,6 +2,7 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
+using System.Reflection;
 using Elastic.OpenTelemetry.Configuration.Instrumentations;
 
 namespace Elastic.OpenTelemetry.Tests.Configuration.Instrumentations;
@@ -30,6 +31,21 @@ public class UpstreamInstrumentationIdsTests
 	];
 
 	private static readonly string[] UpstreamLogIds = ["ILOGGER", "LOG4NET", "NLOG"];
+
+	private const string ReviewedAutoInstrumentationVersion = "1.20.0";
+
+	[Fact]
+	public void AutoInstrumentationVersion_IsTheReviewedVersion()
+	{
+		var actual = typeof(UpstreamInstrumentationIdsTests).Assembly
+			.GetCustomAttributes<AssemblyMetadataAttribute>()
+			.Single(a => a.Key == "AutoInstrumentationVersion").Value;
+
+		Assert.True(ReviewedAutoInstrumentationVersion == actual,
+			$"OpenTelemetry.AutoInstrumentation in Directory.Packages.props is {actual} but the ID lists in this file were reviewed " +
+			$"against {ReviewedAutoInstrumentationVersion}. Compare them with the upstream docs/config.md for the new version, update the " +
+			"lists and the enums, then update ReviewedAutoInstrumentationVersion.");
+	}
 
 	[Fact]
 	public void TraceInstrumentation_MatchesUpstreamIds() =>

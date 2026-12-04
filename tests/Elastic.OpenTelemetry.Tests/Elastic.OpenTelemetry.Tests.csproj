@@ -19,5 +19,19 @@
     <ProjectReference Include="..\..\test-applications\WebApi\WebApi.csproj" />
   </ItemGroup>
 
+  <!--
+    Surface the OpenTelemetry.AutoInstrumentation version as assembly metadata so UpstreamInstrumentationIdsTests can
+    fail when it is bumped without re-checking the instrumentation ID lists against the upstream docs.
+  -->
+  <Target Name="AddAutoInstrumentationVersionMetadata" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <_AutoInstrumentationVersion Include="@(PackageVersion)" Condition="'%(Identity)' == 'OpenTelemetry.AutoInstrumentation'" />
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>AutoInstrumentationVersion</_Parameter1>
+        <_Parameter2>%(_AutoInstrumentationVersion.Version)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
 </Project>
 
