@@ -17,8 +17,11 @@ public class MetricInstrumentationsTests
 			MetricInstrumentation.AspNetCore,
 			MetricInstrumentation.HttpClient,
 			MetricInstrumentation.NetRuntime,
+			MetricInstrumentation.Npgsql,
 			MetricInstrumentation.NServiceBus,
-			MetricInstrumentation.Process
+			MetricInstrumentation.Process,
+			MetricInstrumentation.Quartz,
+			MetricInstrumentation.SqlClient
 		]);
 
 		Assert.Equal("All", instrumentations.ToString());
@@ -31,8 +34,11 @@ public class MetricInstrumentationsTests
 		[
 			MetricInstrumentation.HttpClient,
 			MetricInstrumentation.NetRuntime,
+			MetricInstrumentation.Npgsql,
 			MetricInstrumentation.NServiceBus,
-			MetricInstrumentation.Process
+			MetricInstrumentation.Process,
+			MetricInstrumentation.Quartz,
+			MetricInstrumentation.SqlClient
 		]);
 
 		Assert.StartsWith("All Except: AspNet, AspNetCore", instrumentations.ToString());
