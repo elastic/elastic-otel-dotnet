@@ -14,10 +14,19 @@ namespace Elastic.OpenTelemetry.Exporters;
 /// </summary>
 internal static class MetricReaderDefaults
 {
+	// The profiler switches to declarative (file-based) configuration only for this exact value. OTEL_CONFIG_FILE
+	// merely names the file, so it is not an indicator on its own.
+	private const string DeclarativeConfigurationEnabledVariable = "OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED";
+
 	private const string TemporalityPreferenceVariable = "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE";
 
 	internal static void MetricReaderOptions(MetricReaderOptions options)
 	{
+		// With declarative configuration the profiler has already applied the file's value (the file overrides
+		// environment variables), so there is nothing for the EDOT default to fill in.
+		if (Environment.GetEnvironmentVariable(DeclarativeConfigurationEnabledVariable) == "true")
+			return;
+
 		// The auto-instrumentation profiler invokes the plugin after the SDK has populated the options from the
 		// environment, so an explicit preference must not be overwritten with the EDOT default.
 		if (IsKnownPreference(Environment.GetEnvironmentVariable(TemporalityPreferenceVariable)))
