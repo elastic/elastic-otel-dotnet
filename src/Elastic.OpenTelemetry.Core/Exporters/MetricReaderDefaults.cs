@@ -14,6 +14,40 @@ namespace Elastic.OpenTelemetry.Exporters;
 /// </summary>
 internal static class MetricReaderDefaults
 {
+	// The profiler switches to declarative (file-based) configuration only for this exact value. OTEL_CONFIG_FILE
+	// merely names the file, so it is not an indicator on its own.
+	private const string DeclarativeConfigurationEnabledVariable = "OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED";
+
+	private const string TemporalityPreferenceVariable = "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE";
+
+	/// <summary>
+	/// The NuGet default. The SDK applies any preference from the injected <c>IConfiguration</c> after this callback,
+	/// so it is always safe to set, and the process environment must not be consulted here.
+	/// </summary>
 	internal static void MetricReaderOptions(MetricReaderOptions options) =>
 		options.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
+
+	/// <summary>
+	/// The auto-instrumentation default. The profiler reads its settings from the process environment and populates
+	/// the options before invoking the plugin, so the EDOT default applies only when the profiler had nothing to apply.
+	/// </summary>
+	internal static void ProfilerMetricReaderOptions(MetricReaderOptions options)
+	{
+		// With declarative configuration the profiler has already applied the file's value (the file overrides
+		// environment variables), so there is nothing for the EDOT default to fill in.
+		if (Environment.GetEnvironmentVariable(DeclarativeConfigurationEnabledVariable) == "true")
+			return;
+
+		// An explicit preference has already been applied by the SDK and must not be overwritten.
+		if (IsKnownPreference(Environment.GetEnvironmentVariable(TemporalityPreferenceVariable)))
+			return;
+
+		MetricReaderOptions(options);
+	}
+
+	// Mirrors the values the SDK accepts. Anything else is ignored by the SDK, so the EDOT default still applies.
+	private static bool IsKnownPreference(string? value) =>
+		string.Equals(value, "cumulative", StringComparison.OrdinalIgnoreCase) ||
+		string.Equals(value, "delta", StringComparison.OrdinalIgnoreCase) ||
+		string.Equals(value, "lowmemory", StringComparison.OrdinalIgnoreCase);
 }

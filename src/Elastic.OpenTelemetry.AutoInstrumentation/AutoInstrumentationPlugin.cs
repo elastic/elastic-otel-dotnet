@@ -204,7 +204,7 @@ public class AutoInstrumentationPlugin :
 	{
 		var logger = Components.Logger;
 		logger.LogDebug("AutoInstrumentationPlugin: ConfigureMetricsOptions(MetricReaderOptions) invoked");
-		MetricReaderDefaults.MetricReaderOptions(options);
+		MetricReaderDefaults.ProfilerMetricReaderOptions(options);
 		logger.LogInformation("Configured Elastic Distribution of OpenTelemetry .NET defaults for metrics auto-instrumentation.");
 	}
 
