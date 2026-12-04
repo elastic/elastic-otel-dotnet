@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
     <ProjectReference Include="..\..\test-applications\OpAmpTestServer\OpAmpTestServer.csproj" />
+    <ProjectReference Include="..\..\test-applications\OtlpTestServer\OtlpTestServer.csproj" />
   </ItemGroup>
 
 </Project>
