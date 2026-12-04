@@ -74,6 +74,38 @@ public class FileLoggerTests : IDisposable
 		}
 	}
 
+	[Fact]
+	public void ProcessExit_FlushesAllQueuedEntries()
+	{
+		const int entryCount = 1000;
+
+		var logDirectory = CreateLogDirectoryPath();
+
+		try
+		{
+			var logger = new FileLogger(CreateOptions(logDirectory));
+			Assert.True(logger.FileLoggingEnabled);
+
+			for (var i = 0; i < entryCount; i++)
+				logger.Log(LogLevel.Information, default, $"[entry-{i:D4}]", null, (s, _) => s);
+
+			// Simulates the process exiting without anything having disposed the logger.
+			logger.OnProcessExit(null, EventArgs.Empty);
+
+			var contents = File.ReadAllText(logger.LogFilePath!);
+
+			var missing = Enumerable.Range(0, entryCount)
+				.Where(i => !contents.Contains($"[entry-{i:D4}]"))
+				.ToList();
+
+			Assert.Empty(missing);
+		}
+		finally
+		{
+			DeleteDirectory(logDirectory);
+		}
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
