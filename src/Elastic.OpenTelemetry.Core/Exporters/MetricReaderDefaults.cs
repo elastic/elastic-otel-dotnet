@@ -14,6 +14,21 @@ namespace Elastic.OpenTelemetry.Exporters;
 /// </summary>
 internal static class MetricReaderDefaults
 {
-	internal static void MetricReaderOptions(MetricReaderOptions options) =>
+	private const string TemporalityPreferenceVariable = "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE";
+
+	internal static void MetricReaderOptions(MetricReaderOptions options)
+	{
+		// The auto-instrumentation profiler invokes the plugin after the SDK has populated the options from the
+		// environment, so an explicit preference must not be overwritten with the EDOT default.
+		if (IsKnownPreference(Environment.GetEnvironmentVariable(TemporalityPreferenceVariable)))
+			return;
+
 		options.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
+	}
+
+	// Mirrors the values the SDK accepts. Anything else is ignored by the SDK, so the EDOT default still applies.
+	private static bool IsKnownPreference(string? value) =>
+		string.Equals(value, "cumulative", StringComparison.OrdinalIgnoreCase) ||
+		string.Equals(value, "delta", StringComparison.OrdinalIgnoreCase) ||
+		string.Equals(value, "lowmemory", StringComparison.OrdinalIgnoreCase);
 }
