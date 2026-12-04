@@ -21,7 +21,7 @@ The [installer scripts](/reference/edot-dotnet/setup/zero-code.md) set the envir
 EDOT .NET is a plugin that runs inside the upstream OpenTelemetry .NET automatic instrumentation. If you set up only the upstream variables, the upstream instrumentation runs but the EDOT plugin doesn't load.
 
 :::{important}
-You must set `OTEL_DOTNET_AUTO_PLUGINS` for every manual setup. Without it you get upstream OpenTelemetry .NET automatic instrumentation without the Elastic defaults.
+You must set `OTEL_DOTNET_AUTO_PLUGINS` for every manual setup that uses environment variables. Without it you get upstream OpenTelemetry .NET automatic instrumentation without the Elastic defaults. If you use a [declarative configuration file](#declarative-configuration), the variable is ignored and you must list the plugin in the file instead.
 :::
 
 ## Required for all scenarios
@@ -99,9 +99,64 @@ spec:
 
 Replace `<VERSION>` with the [EDOT .NET release](https://github.com/elastic/elastic-otel-dotnet/releases) you want to use. If you deploy with the kube-stack Helm chart, set the same `env` under `instrumentation.dotnet` in your values file.
 
+If you also switch the application to a declarative configuration file, list the plugin in the file as well. Refer to [Declarative configuration](#declarative-configuration).
+
 The operator injects environment variables when it creates a pod, so restart existing workloads after you change the `Instrumentation` resource.
 
 For the full Kubernetes workflow, including annotations and troubleshooting, refer to [Instrument applications on Kubernetes](docs-content://solutions/observability/get-started/opentelemetry/use-cases/kubernetes/instrumenting-applications.md).
+
+## Declarative configuration
+
+The upstream automatic instrumentation can read its configuration from a YAML file instead of environment variables. This is the declarative (file-based) configuration mode. EDOT .NET works in this mode, but the plugin loads only if the file lists it.
+
+### Turn on declarative mode
+
+Set both variables:
+
+| Variable | Value |
+|---|---|
+| `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` | `true` |
+| `OTEL_CONFIG_FILE` | Path to the configuration file. Defaults to `config.yaml` in the working directory. |
+
+`OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` is what switches the mode on, and its value must be exactly `true`, in lowercase. `OTEL_CONFIG_FILE` only names the file. If you set `OTEL_CONFIG_FILE` without `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED=true`, the instrumentation ignores the file and reads environment variables as usual.
+
+### List the EDOT plugin in the file
+
+In declarative mode the instrumentation ignores `OTEL_DOTNET_AUTO_PLUGINS`, and it doesn't log that it did. Add the EDOT .NET plugin under `plugins/development:` in the file:
+
+```yaml
+plugins/development:
+  plugins:
+    - Elastic.OpenTelemetry.AutoInstrumentationPlugin, Elastic.OpenTelemetry.AutoInstrumentation
+```
+
+Without this entry, the application runs as plain upstream OpenTelemetry .NET automatic instrumentation. There are no Elastic defaults, no EDOT startup message, and no error.
+
+The `plugins` entry takes the plugin type name followed by the assembly name, the same value that `OTEL_DOTNET_AUTO_PLUGINS` takes. Upstream also accepts `plugins_list`, a colon-separated string in the format of `OTEL_DOTNET_AUTO_PLUGINS`, and the file can read environment variables with `${NAME}` substitution. So `plugins_list: ${OTEL_DOTNET_AUTO_PLUGINS}` also loads the plugin when that variable is set.
+
+A minimal file that loads the plugin and traces outgoing HTTP requests:
+
+```yaml
+file_format: "1.0"
+tracer_provider:
+  processors:
+    - batch:
+        exporter:
+          otlp_http:
+instrumentation/development:
+  dotnet:
+    traces:
+      httpclient:
+plugins/development:
+  plugins:
+    - Elastic.OpenTelemetry.AutoInstrumentationPlugin, Elastic.OpenTelemetry.AutoInstrumentation
+```
+
+The profiler variables from the previous sections are still required. Refer to the upstream [file-based configuration documentation](https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/blob/main/docs/file-based-configuration.md) for the other sections of the file.
+
+:::{note}
+The EDOT .NET plugin reads its own settings, the `ELASTIC_OTEL_*` variables, from environment variables only. It doesn't read them from the configuration file.
+:::
 
 ## Verify that EDOT .NET is loaded
 
@@ -112,4 +167,7 @@ Check the resource attributes of the exported telemetry:
 | `telemetry.distro.name` | `elastic` | `opentelemetry-dotnet-instrumentation` |
 | `telemetry.distro.version` | The EDOT .NET version | The upstream instrumentation version |
 
-If you see `opentelemetry-dotnet-instrumentation`, check that `OTEL_DOTNET_AUTO_PLUGINS` is set in the application's environment. In Kubernetes, run `kubectl describe pod` and look at the container environment.
+If you see `opentelemetry-dotnet-instrumentation`, check how you configure the instrumentation:
+
+- With environment variables, check that `OTEL_DOTNET_AUTO_PLUGINS` is set in the application's environment. In Kubernetes, run `kubectl describe pod` and look at the container environment.
+- With a [declarative configuration file](#declarative-configuration), check that `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` is `true` and that the file lists the plugin under `plugins/development:`. Setting `OTEL_DOTNET_AUTO_PLUGINS` has no effect in this mode.
