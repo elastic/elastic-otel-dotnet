@@ -41,6 +41,32 @@ public class MetricTemporalityPreferenceTests
 	}
 
 	/// <summary>
+	/// The NuGet path reads the preference from the injected <c>IConfiguration</c>, not the process environment, and
+	/// declarative configuration is a profiler feature only. Process variables the configuration does not carry must
+	/// not stop the EDOT default from applying.
+	/// </summary>
+	[Theory]
+	[InlineData(Setting, "cumulative")]
+	[InlineData(Setting, "delta")]
+	[InlineData("OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED", "true")]
+	public void WithElasticDefaults_DefaultsToDelta_WhenOnlyTheProcessEnvironmentIsSet(string variable, string value)
+	{
+		var previous = Environment.GetEnvironmentVariable(variable);
+		Environment.SetEnvironmentVariable(variable, value);
+
+		try
+		{
+			var options = ResolveReaderOptions(null);
+
+			Assert.Equal(MetricReaderTemporalityPreference.Delta, options.TemporalityPreference);
+		}
+		finally
+		{
+			Environment.SetEnvironmentVariable(variable, previous);
+		}
+	}
+
+	/// <summary>
 	/// The auto-instrumentation profiler calls the plugin from inside <c>AddOtlpExporter((exporter, reader) => ...)</c>,
 	/// after the SDK has already populated the reader options from the environment. The plugin forwards to
 	/// <see cref="MetricReaderDefaults"/>, so this reproduces that call shape.
