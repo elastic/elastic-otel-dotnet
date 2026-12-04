@@ -13,6 +13,7 @@ public class TraceInstrumentationsTests
 	{
 		var instrumentations = new TraceInstrumentations(
 		[
+			TraceInstrumentation.AdoNet,
 			TraceInstrumentation.AspNet,
 			TraceInstrumentation.AspNetCore,
 			TraceInstrumentation.Azure,
@@ -31,9 +32,12 @@ public class TraceInstrumentationsTests
 			TraceInstrumentation.NServiceBus,
 			TraceInstrumentation.OracleMda,
 			TraceInstrumentation.Quartz,
+			TraceInstrumentation.RabbitMq,
 			TraceInstrumentation.SqlClient,
+			TraceInstrumentation.Sqlite,
 			TraceInstrumentation.StackExchangeRedis,
 			TraceInstrumentation.WcfClient,
+			TraceInstrumentation.WcfCore,
 			TraceInstrumentation.WcfService
 		]);
 
@@ -45,6 +49,7 @@ public class TraceInstrumentationsTests
 	{
 		var instrumentations = new TraceInstrumentations(
 		[
+			TraceInstrumentation.AdoNet,
 			TraceInstrumentation.Azure,
 			TraceInstrumentation.Elasticsearch,
 			TraceInstrumentation.ElasticTransport,
@@ -61,9 +66,12 @@ public class TraceInstrumentationsTests
 			TraceInstrumentation.NServiceBus,
 			TraceInstrumentation.OracleMda,
 			TraceInstrumentation.Quartz,
+			TraceInstrumentation.RabbitMq,
 			TraceInstrumentation.SqlClient,
+			TraceInstrumentation.Sqlite,
 			TraceInstrumentation.StackExchangeRedis,
 			TraceInstrumentation.WcfClient,
+			TraceInstrumentation.WcfCore,
 			TraceInstrumentation.WcfService
 		]);
 

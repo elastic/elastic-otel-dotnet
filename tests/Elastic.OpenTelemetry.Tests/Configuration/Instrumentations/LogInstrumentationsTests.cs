@@ -11,7 +11,7 @@ public class LogInstrumentationsTests
 	[Fact]
 	public void AllTest()
 	{
-		var instrumentations = new LogInstrumentations([LogInstrumentation.ILogger]);
+		var instrumentations = new LogInstrumentations([LogInstrumentation.ILogger, LogInstrumentation.Log4Net, LogInstrumentation.NLog]);
 
 		Assert.Equal("All", instrumentations.ToString());
 	}

@@ -409,6 +409,26 @@ public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 		Assert.Equal(Signals.All & ~disabledSignal, sut.Signals);
 	}
 
+	// An upstream instrumentation ID that EDOT does not know about must still keep its signal enabled, because
+	// the upstream auto-instrumentation honours the variable. These IDs all exist upstream in 1.20.0.
+	[Theory]
+	[InlineData(OTEL_DOTNET_AUTO_METRICS_INSTRUMENTATION_ENABLED, "OTEL_DOTNET_AUTO_METRICS_SQLCLIENT_INSTRUMENTATION_ENABLED", (int)Signals.Metrics)]
+	[InlineData(OTEL_DOTNET_AUTO_TRACES_INSTRUMENTATION_ENABLED, "OTEL_DOTNET_AUTO_TRACES_SQLITE_INSTRUMENTATION_ENABLED", (int)Signals.Traces)]
+	[InlineData(OTEL_DOTNET_AUTO_LOGS_INSTRUMENTATION_ENABLED, "OTEL_DOTNET_AUTO_LOGS_NLOG_INSTRUMENTATION_ENABLED", (int)Signals.Logs)]
+	public void SignalDisabled_ButSingleUpstreamInstrumentationEnabled_KeepsThatSignal(string signalVariable, string instrumentationVariable, int signalValue)
+	{
+		// Signals is internal, so the expected flag is passed as an int to keep the test method public.
+		var signal = (Signals)signalValue;
+
+		var sut = new CompositeElasticOpenTelemetryOptions(new Hashtable
+		{
+			{ signalVariable, "false" },
+			{ instrumentationVariable, "true" }
+		});
+
+		Assert.True(sut.Signals.HasFlagFast(signal));
+	}
+
 	[Fact]
 	public void SetLogLevelFromCentralConfig_OverwritesValueSetViaOptions_CentralConfigWins()
 	{

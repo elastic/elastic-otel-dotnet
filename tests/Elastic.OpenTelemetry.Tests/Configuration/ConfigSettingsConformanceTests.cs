@@ -70,7 +70,7 @@ public partial class ConfigSettingsConformanceTests
 			Logged: "All Except: Process",
 			Environment: new Hashtable { { "OTEL_DOTNET_AUTO_METRICS_PROCESS_INSTRUMENTATION_ENABLED", "false" } }),
 
-		new("Logging", o => Assert.Empty(o.Logging), Logged: "None",
+		new("Logging", o => Assert.True(o.Logging.SetEquals(LogInstrumentations.All.Except([LogInstrumentation.ILogger]))), Logged: "All Except: ILogger",
 			Environment: new Hashtable { { "OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED", "false" } }),
 
 		new("SkipOtlpExporter", o => Assert.True(o.SkipOtlpExporter),
