@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Web;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
+using Elastic.OpenTelemetry.Instrumentation;
 using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -316,7 +317,7 @@ public class AspNetNuGetWiringTests
 	{
 		using var harness = Build(Capture(true));
 
-		var exception = Record.Exception(() => global::OpenTelemetry.TracerProviderBuilderExtensions.ChainAspNetHeaderCaptureEnrichers(new ThrowingOptions(), harness.Components));
+		var exception = Record.Exception(() => AspNetInstrumentation.ChainHeaderCaptureEnrichers(new ThrowingOptions(), harness.Components));
 
 		Assert.Null(exception);
 		Assert.Single(harness.Logger.WithEventId(246));
