@@ -2,16 +2,11 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
-using System.Diagnostics.CodeAnalysis;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
 using Elastic.OpenTelemetry.Instrumentation;
 using Elastic.OpenTelemetry.Resources;
 using Microsoft.Extensions.DependencyInjection;
-
-#if NET
-using System.Runtime.CompilerServices;
-#endif
 
 #pragma warning disable IDE0130 // Namespace does not match folder structure
 namespace OpenTelemetry.Resources;
@@ -42,22 +37,9 @@ internal static class ResourceBuilderExtensions
 		return builder.WithElasticDefaultsCore(components, services, ConfigureBuilder);
 	}
 
-	[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "The call to `AssemblyScanning.AddInstrumentationViaReflection` " +
-		"is guarded by a RuntimeFeature.IsDynamicCodeSupported` check and therefore this method is safe to call in AoT scenarios.")]
 	private static void ConfigureBuilder(ResourceBuilder builder, BuilderState builderState)
 	{
-		builder.AddHostDetector();
-		builderState.Components.Logger.LogResourceDetectorAdded("HostDetector", builderState.InstanceIdentifier);
-
-		builder.AddProcessRuntimeDetector();
-		builderState.Components.Logger.LogResourceDetectorAdded("ProcessRuntimeDetector", builderState.InstanceIdentifier);
-
-#if NET
-		if (RuntimeFeature.IsDynamicCodeSupported)
-#endif
-		{
-			SignalBuilder.AddInstrumentationViaReflection(builder, builderState.Components,
-				ContribResourceDetectors.GetContribResourceDetectors(), builderState.InstanceIdentifier);
-		}
+		var plan = InstrumentationPlanner.PlanResources(InstrumentationFacts.Current(builderState.Components.Options));
+		InstrumentationPlanApplier.Apply(builder, plan, builderState);
 	}
 }
