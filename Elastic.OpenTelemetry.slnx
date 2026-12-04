@@ -62,6 +62,7 @@
     <Project Path="test-applications/NuGetConsumer.WebApi.Net10/NuGetConsumer.WebApi.Net10.csproj" />
     <Project Path="test-applications/OpAmpBootstrapTestApp/OpAmpBootstrapTestApp.csproj" />
     <Project Path="test-applications/OpAmpTestServer/OpAmpTestServer.csproj" />
+    <Project Path="test-applications/OtlpTestServer/OtlpTestServer.csproj" />
     <Project Path="test-applications/WebApi/WebApi.csproj" />
   </Folder>
   <Project Path=".github/.github.csproj" />
