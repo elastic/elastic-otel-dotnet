@@ -23,6 +23,10 @@ Keep this setting when customizing the manifest: the operator copies the instrum
 but does not run `instrument.sh` or propagate the instrumentation image's environment variables
 to the application container. Selecting the EDOT image alone does not load the plugin.
 
+This applies when the instrumentation reads environment variables. If you switch the application to a
+declarative configuration file, `OTEL_DOTNET_AUTO_PLUGINS` is ignored and the file must list the plugin.
+Refer to [Declarative configuration](../../docs/reference/edot-dotnet/setup/zero-code-manual.md#declarative-configuration).
+
 Then apply it to create it in our namespace
 
 ```bash
