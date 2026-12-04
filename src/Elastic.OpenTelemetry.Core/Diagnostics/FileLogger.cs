@@ -41,6 +41,7 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 
 	private int _disposed;
 	private volatile bool _writingFailed;
+	private EventHandler? _processExitHandler;
 
 	internal Guid InstanceId { get; } = Guid.NewGuid();
 
@@ -123,6 +124,12 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 
 			_streamWriter.AutoFlush = true; // Ensure we don't lose logs by not flushing to the file.
 
+			// Entries are written by a background task, so a short-lived process (for example a native AOT console app) can
+			// exit with entries still queued. Nothing else is guaranteed to dispose this logger before exit, so drain the
+			// queue (bounded by the dispose timeout) when the process exits.
+			_processExitHandler = OnProcessExit;
+			AppDomain.CurrentDomain.ProcessExit += _processExitHandler;
+
 			if (options?.AdditionalLogger is not null)
 				options?.AdditionalLogger.LogInformation("File logging for EDOT .NET enabled. Logs are being written to '{LogFilePath}'.", LogFilePath);
 			else
@@ -142,6 +149,15 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 
 		// If we fall through the `try` block, consider file logging disabled.
 		_fileLoggingEnabled = false;
+	}
+
+	internal void OnProcessExit(object? sender, EventArgs e) => Dispose();
+
+	private void UnsubscribeProcessExit()
+	{
+		var handler = Interlocked.Exchange(ref _processExitHandler, null);
+		if (handler is not null)
+			AppDomain.CurrentDomain.ProcessExit -= handler;
 	}
 
 	private async Task<bool> DrainQueueAsync()
@@ -221,6 +237,7 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 			return;
 
+		UnsubscribeProcessExit();
 		_cancellationTokenSource.Cancel();
 		_logSemaphore.Release();
 
@@ -247,6 +264,7 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		if (Interlocked.Exchange(ref _disposed, 1) != 0)
 			return;
 
+		UnsubscribeProcessExit();
 		_cancellationTokenSource.Cancel();
 		_logSemaphore.Release();
 
