@@ -160,6 +160,11 @@ internal static partial class LoggerMessages
 	[LoggerMessage(EventId = 43, EventName = "ResourceDetectorAdded", Level = LogLevel.Debug, Message = "Added '{ResourceDetector}' to ResourceBuilder (instance:{BuilderInstanceId}).")]
 	public static partial void LogResourceDetectorAdded(this ILogger logger, string resourceDetector, string builderInstanceId);
 
+	[LoggerMessage(EventId = 44, EventName = "ContribInstrumentationNotRegisteredOnNativeAot", Level = LogLevel.Warning, Message = "The {ContribAssembly} was found alongside " +
+		"the executing assembly. When using Native AOT publishing on .NET, the {Signal} instrumentation is not registered automatically. Either register it manually, " +
+		"or remove the dependency so that the native `{NativeInstrumentation}` instrumentation is observed instead.")]
+	public static partial void LogContribInstrumentationNotRegisteredOnNativeAot(this ILogger logger, string contribAssembly, string signal, string nativeInstrumentation);
+
 
 
 	[LoggerMessage(EventId = 50, EventName = "FoundTag", Level = LogLevel.Debug, Message = "{ProcessorName} found '{AttributeName}' attribute with value '{AttributeValue}' on the span.")]

@@ -149,6 +149,10 @@
       "eventName": "ResourceDetectorAdded"
     },
     {
+      "eventId": 44,
+      "eventName": "ContribInstrumentationNotRegisteredOnNativeAot"
+    },
+    {
       "eventId": 50,
       "eventName": "FoundTag"
     },

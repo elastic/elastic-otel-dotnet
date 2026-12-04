@@ -2,18 +2,14 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
-using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
-using Elastic.OpenTelemetry.Diagnostics;
 using Elastic.OpenTelemetry.Exporters;
 using Elastic.OpenTelemetry.Instrumentation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -322,87 +318,14 @@ public static class MeterProviderBuilderExtensions
 
 		internal override void AddOtlpExporter(MeterProviderBuilder builder) => builder.AddOtlpExporter();
 
-		[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "The calls to `AddSqlClientInstrumentation` and `AssemblyScanning.AddInstrumentationViaReflection` " +
-			"are guarded by a RuntimeFeature.IsDynamicCodeSupported` check and therefore this method is safe to call in AoT scenarios.")]
 		internal override void ConfigureSignal(BuilderContext<MeterProviderBuilder> builderContext)
 		{
 			var builder = builderContext.Builder;
 			var builderState = builderContext.BuilderState;
-			var logger = builderState.Components.Logger;
 
 			builder.ConfigureServices(sc => sc.Configure<MetricReaderOptions>(MetricReaderDefaults.MetricReaderOptions));
-
-#if NET
-			// FullName may return null so we fallback to Name when required.
-			var meterProviderBuilderName = builder.GetType().FullName ?? builder.GetType().Name;
-
-			// .NET 9 introduced semantic convention compatible instrumentation in System.Net.Http so it's recommended to no longer
-			// use the contrib instrumentation. We don't bring in the dependency for .NET 9+. However, if the consuming app depends
-			// on it, it will be assumed that the user prefers it and therefore we allow the assembly scanning to add it. We don't
-			// add the native meter to avoid doubling up on metrics.
-			if (SignalBuilder.InstrumentationAssemblyExists("OpenTelemetry.Instrumentation.Http.dll"))
-			{
-				logger.LogHttpInstrumentationFound("metric", meterProviderBuilderName, builderState.InstanceIdentifier);
-
-				if (!RuntimeFeature.IsDynamicCodeSupported)
-					logger.LogWarning("The OpenTelemetry.Instrumentation.Http.dll was found alongside the executing assembly. " +
-						"When using Native AOT publishing on .NET, the metrics instrumentation is not registered automatically. Either register it manually, " +
-						"or remove the dependency so that the native `System.Net.Http` instrumentation (available in .NET 9) is observed instead.");
-			}
-			else
-			{
-				AddMeterWithLogging(builder, logger, "System.Net.Http", builderState.InstanceIdentifier);
-			}
-
-			// On .NET 9, the contrib runtime instrumentation is no longer required. If the dependency exists,
-			// it will be registered via the reflection-based assembly scanning.
-			if (SignalBuilder.InstrumentationAssemblyExists("OpenTelemetry.Instrumentation.Runtime.dll"))
-			{
-				logger.LogRuntimeInstrumentationFound();
-
-				// For native AOT scenarios, the reflection-based assembly scanning will not run.
-				// Therefore, we log a warning since no runtime metric instrumentation will be automatically registered.
-				// In this scenario, the consumer must register the contrib instrumentation manually, or
-				// remove the dependency so that the native .NET 9 runtime metric instrumentation source will be added
-				// instead.
-				if (!RuntimeFeature.IsDynamicCodeSupported)
-					logger.LogWarning("The OpenTelemetry.Instrumentation.Runtime.dll was found alongside the executing assembly. " +
-						"When using Native AOT publishing on .NET, the metric instrumentation is not registered automatically. Either register it manually, " +
-						"or remove the dependency so that the native `System.Runtime` instrumentation (available in .NET 9) is observed instead.");
-			}
-			else
-			{
-				AddMeterWithLogging(builder, logger, "System.Runtime", builderState.InstanceIdentifier);
-			}
-#endif
-
-			if (SignalBuilder.InstrumentationAssemblyExists("OpenTelemetry.Instrumentation.AspNetCore.dll"))
-			{
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.Hosting", builderState.InstanceIdentifier);
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.Routing", builderState.InstanceIdentifier);
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.Diagnostics", builderState.InstanceIdentifier);
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.RateLimiting", builderState.InstanceIdentifier);
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.HeaderParsing", builderState.InstanceIdentifier);
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.Server.Kestrel", builderState.InstanceIdentifier);
-				AddMeterWithLogging(builder, logger, "Microsoft.AspNetCore.Http.Connections", builderState.InstanceIdentifier);
-			}
-
-			AddMeterWithLogging(builder, logger, "System.Net.NameResolution", builderState.InstanceIdentifier);
-
-#if NET
-			if (RuntimeFeature.IsDynamicCodeSupported)
-#endif
-			{
-				SignalBuilder.AddInstrumentationViaReflection(builder, builderState.Components,
-					ContribMetricsInstrumentation.GetMetricsInstrumentationAssembliesInfo(), builderState.InstanceIdentifier);
-			}
-		}
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static void AddMeterWithLogging(MeterProviderBuilder builder, ILogger logger, string meterName, string builderIdentifier)
-		{
-			builder.AddMeter(meterName);
-			logger.LogMeterAdded(meterName, builderIdentifier);
+			var plan = InstrumentationPlanner.PlanMetrics(InstrumentationFacts.Current(builderState.Components.Options));
+			InstrumentationPlanApplier.Apply(builder, plan, builderState);
 		}
 	}
 }

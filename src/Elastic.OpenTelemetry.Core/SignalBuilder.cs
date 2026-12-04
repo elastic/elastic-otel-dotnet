@@ -2,8 +2,6 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
-using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core.Diagnostics;
@@ -579,78 +577,5 @@ internal static class SignalBuilder
 			return;
 
 		components.Logger.LogOptionsDifferFromThoseInUse(providerBuilderName, builderInstanceId);
-	}
-
-	/// <summary>
-	/// Identifies whether a specific instrumentation assembly is present alongside the executing application.
-	/// </summary>
-	internal static bool InstrumentationAssemblyExists(string assemblyName)
-	{
-		var assemblyLocation = Path.GetDirectoryName(AppContext.BaseDirectory);
-
-		if (string.IsNullOrEmpty(assemblyLocation))
-			return false;
-
-		return File.Exists(Path.Combine(assemblyLocation, assemblyName));
-	}
-
-	[RequiresUnreferencedCode("Accesses assemblies and methods dynamically using reflection. This is by design and cannot be made trim compatible.")]
-	internal static void AddInstrumentationViaReflection<T>(T builder, ElasticOpenTelemetryComponents components, ReadOnlySpan<InstrumentationAssemblyInfo> assemblyInfos, string builderInstanceId)
-			where T : class
-	{
-		if (components.Options.SkipInstrumentationAssemblyScanning)
-		{
-			components.Logger.LogSkippingAssemblyScanning(builder.GetType().Name, builderInstanceId);
-			return;
-		}
-
-		AddInstrumentationViaReflection(builder, components.Logger, assemblyInfos, builderInstanceId);
-	}
-
-	[RequiresUnreferencedCode("Accesses assemblies and methods dynamically using reflection. This is by design and cannot be made trim compatible.")]
-	internal static void AddInstrumentationViaReflection<T>(T builder, ILogger logger, ReadOnlySpan<InstrumentationAssemblyInfo> assemblyInfos, string builderInstanceId)
-		where T : class
-	{
-		var builderTypeName = builder.GetType().Name;
-
-		foreach (var assemblyInfo in assemblyInfos)
-		{
-			try
-			{
-				var type = Type.GetType($"{assemblyInfo.FullyQualifiedType}, {assemblyInfo.AssemblyName}");
-
-				if (type is null)
-				{
-					logger.LogUnableToFindType(assemblyInfo.FullyQualifiedType, assemblyInfo.AssemblyName);
-					continue;
-				}
-
-				var methodInfo = type.GetMethod(assemblyInfo.InstrumentationMethod, BindingFlags.Static | BindingFlags.Public,
-					Type.DefaultBinder, [typeof(T)], null);
-
-				if (methodInfo is null)
-				{
-					logger.LogUnableToFindMethodWarning(assemblyInfo.FullyQualifiedType, assemblyInfo.InstrumentationMethod,
-						assemblyInfo.AssemblyName);
-					continue;
-				}
-
-				methodInfo.Invoke(null, [builder]); // Invoke the extension method to register the instrumentation with the builder.
-
-				if (builderTypeName.StartsWith("ResourceBuilder"))
-				{
-					logger.LogAddedResourceDetectorViaReflection(assemblyInfo.Name, builderTypeName, builderInstanceId);
-				}
-				else
-				{
-					logger.LogAddedInstrumentationViaReflection(assemblyInfo.Name, builderTypeName, builderInstanceId);
-				}
-			}
-			catch (Exception ex)
-			{
-				logger.LogError(new EventId(503, "DynamicInstrumentaionFailed"), ex, "Failed to dynamically enable " +
-					"{InstrumentationName} on {Provider}.", assemblyInfo.Name, builderTypeName);
-			}
-		}
 	}
 }

@@ -6,6 +6,7 @@ using System.Collections;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
+using Elastic.OpenTelemetry.Instrumentation;
 using Elastic.OpenTelemetry.Instrumentation.Http;
 using OpenTelemetry;
 using static Elastic.OpenTelemetry.Configuration.EnvironmentVariables;
@@ -493,13 +494,13 @@ public class HttpServerCaptureLifecycleTests
 		var calls = new List<string>();
 		var exception = new InvalidOperationException("boom") { Source = "edot-source" };
 
-		var withoutPrior = global::OpenTelemetry.TracerProviderBuilderExtensions.CreateExceptionEnricher(null);
+		var withoutPrior = AspNetInstrumentation.CreateExceptionEnricher(null);
 		var first = new Activity("a");
 		withoutPrior(first, exception);
 		Assert.Single(first.Events, e => e.Name == "exception");
 		Assert.Equal("edot-source", first.GetTagItem("exception.source"));
 
-		var withPrior = global::OpenTelemetry.TracerProviderBuilderExtensions.CreateExceptionEnricher((activity, ex) =>
+		var withPrior = AspNetInstrumentation.CreateExceptionEnricher((activity, ex) =>
 		{
 			calls.Add("prior");
 			activity.AddException(ex);
@@ -520,7 +521,7 @@ public class HttpServerCaptureLifecycleTests
 	[InlineData(true)]
 	public void ExceptionEnricher_PreexistingExceptionDoesNotSuppressANewException(bool hasPrior)
 	{
-		var enricher = global::OpenTelemetry.TracerProviderBuilderExtensions.CreateExceptionEnricher(
+		var enricher = AspNetInstrumentation.CreateExceptionEnricher(
 			hasPrior ? (activity, _) => activity.SetTag("prior.called", true) : null);
 		var activity = new Activity("request");
 		activity.AddException(new IOException("earlier handled error"));
@@ -535,7 +536,7 @@ public class HttpServerCaptureLifecycleTests
 	[Fact]
 	public void ExceptionEnricher_RecordsSuccessiveExceptions()
 	{
-		var enricher = global::OpenTelemetry.TracerProviderBuilderExtensions.CreateExceptionEnricher(null);
+		var enricher = AspNetInstrumentation.CreateExceptionEnricher(null);
 		var activity = new Activity("request");
 
 		enricher(activity, new IOException("first error"));
@@ -581,7 +582,7 @@ public class HttpServerCaptureLifecycleTests
 		var calls = new List<string>();
 		var options = new WritableOptions { EnrichWithException = (_, _) => calls.Add("prior") };
 
-		global::OpenTelemetry.TracerProviderBuilderExtensions.ConfigureExceptionEnricher(options, EnricherProperty<WritableOptions>(), new CapturingLogger());
+		AspNetInstrumentation.ConfigureExceptionEnricher(options, EnricherProperty<WritableOptions>(), new CapturingLogger());
 		options.EnrichWithException!(new Activity("a"), new InvalidOperationException());
 
 		Assert.Equal(["prior"], calls);
@@ -593,9 +594,9 @@ public class HttpServerCaptureLifecycleTests
 		var logger = new CapturingLogger();
 
 		Assert.Null(Record.Exception(() =>
-			global::OpenTelemetry.TracerProviderBuilderExtensions.ConfigureExceptionEnricher(new ReadOnlyOptions(), EnricherProperty<ReadOnlyOptions>(), logger)));
+			AspNetInstrumentation.ConfigureExceptionEnricher(new ReadOnlyOptions(), EnricherProperty<ReadOnlyOptions>(), logger)));
 		Assert.Null(Record.Exception(() =>
-			global::OpenTelemetry.TracerProviderBuilderExtensions.ConfigureExceptionEnricher(new WritableOptions(), null, logger)));
+			AspNetInstrumentation.ConfigureExceptionEnricher(new WritableOptions(), null, logger)));
 
 		Assert.Equal(2, logger.Entries.Count(e => e.Level == LogLevel.Debug));
 		Assert.DoesNotContain(logger.Entries, e => e.Level >= LogLevel.Warning);
@@ -606,7 +607,7 @@ public class HttpServerCaptureLifecycleTests
 	{
 		var options = new UnexpectedTypeOptions();
 
-		global::OpenTelemetry.TracerProviderBuilderExtensions.ConfigureExceptionEnricher(options, EnricherProperty<UnexpectedTypeOptions>(), new CapturingLogger());
+		AspNetInstrumentation.ConfigureExceptionEnricher(options, EnricherProperty<UnexpectedTypeOptions>(), new CapturingLogger());
 
 		Assert.Equal("not a delegate", options.EnrichWithException);
 	}
@@ -617,7 +618,7 @@ public class HttpServerCaptureLifecycleTests
 		var logger = new CapturingLogger();
 
 		var exception = Record.Exception(() =>
-			global::OpenTelemetry.TracerProviderBuilderExtensions.ConfigureExceptionEnricher(new ThrowingOptions(), EnricherProperty<ThrowingOptions>(), logger));
+			AspNetInstrumentation.ConfigureExceptionEnricher(new ThrowingOptions(), EnricherProperty<ThrowingOptions>(), logger));
 
 		Assert.Null(exception);
 		var error = Assert.Single(logger.WithEventId(245));
@@ -637,7 +638,7 @@ public class HttpServerCaptureLifecycleTests
 	public void ConfigureExceptionEnricher_FailureAndThrowingLogger_DoesNotThrow()
 	{
 		var exception = Record.Exception(() =>
-			global::OpenTelemetry.TracerProviderBuilderExtensions.ConfigureExceptionEnricher(new ThrowingOptions(), EnricherProperty<ThrowingOptions>(), new ThrowingLogger()));
+			AspNetInstrumentation.ConfigureExceptionEnricher(new ThrowingOptions(), EnricherProperty<ThrowingOptions>(), new ThrowingLogger()));
 
 		Assert.Null(exception);
 	}
