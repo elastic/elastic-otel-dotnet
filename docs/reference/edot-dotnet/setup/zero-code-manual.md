@@ -28,6 +28,8 @@ You must set `OTEL_DOTNET_AUTO_PLUGINS` for every manual setup that uses environ
 
 `OTEL_DOTNET_AUTO_PLUGINS`
 
+Not used in declarative mode. Refer to [Declarative configuration](#declarative-configuration).
+
 Loads the EDOT .NET plugin. Set it to exactly:
 
 ```text
@@ -99,7 +101,7 @@ spec:
 
 Replace `<VERSION>` with the [EDOT .NET release](https://github.com/elastic/elastic-otel-dotnet/releases) you want to use. If you deploy with the kube-stack Helm chart, set the same `env` under `instrumentation.dotnet` in your values file.
 
-If you also switch the application to a declarative configuration file, list the plugin in the file as well. Refer to [Declarative configuration](#declarative-configuration).
+If you switch the application to a declarative configuration file, list the plugin in the file instead. The `OTEL_DOTNET_AUTO_PLUGINS` value set here has no effect in that mode. Refer to [Declarative configuration](#declarative-configuration).
 
 The operator injects environment variables when it creates a pod, so restart existing workloads after you change the `Instrumentation` resource.
 
@@ -109,20 +111,22 @@ For the full Kubernetes workflow, including annotations and troubleshooting, ref
 
 The upstream automatic instrumentation can read its configuration from a YAML file instead of environment variables. This is the declarative (file-based) configuration mode. EDOT .NET works in this mode, but the plugin loads only if the file lists it.
 
+Declarative configuration is experimental in the upstream automatic instrumentation. Its settings, including the keys that end in `/development`, might change in future releases.
+
 ### Turn on declarative mode
 
-Set both variables:
+Set `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED`, and optionally `OTEL_CONFIG_FILE`:
 
 | Variable | Value |
 |---|---|
 | `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` | `true` |
-| `OTEL_CONFIG_FILE` | Path to the configuration file. Defaults to `config.yaml` in the working directory. |
+| `OTEL_CONFIG_FILE` | Path to the configuration file. Defaults to `config.yaml` in the working directory. Use an absolute path, especially for Windows services and IIS, where the working directory is often not the application folder. |
 
-`OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` is what switches the mode on, and its value must be exactly `true`, in lowercase. `OTEL_CONFIG_FILE` only names the file. If you set `OTEL_CONFIG_FILE` without `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED=true`, the instrumentation ignores the file and reads environment variables as usual.
+`OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` turns on declarative mode, and its value must be exactly `true`, in lowercase. `OTEL_CONFIG_FILE` only names the file. If you set `OTEL_CONFIG_FILE` without `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED=true`, the instrumentation ignores the file and reads environment variables as usual.
 
 ### List the EDOT plugin in the file
 
-In declarative mode the instrumentation ignores `OTEL_DOTNET_AUTO_PLUGINS`, and it doesn't log that it did. Add the EDOT .NET plugin under `plugins/development:` in the file:
+In declarative mode the instrumentation ignores `OTEL_DOTNET_AUTO_PLUGINS` and doesn't log a warning about it. Add the EDOT .NET plugin under `plugins/development` in the file:
 
 ```yaml
 plugins/development:
@@ -170,4 +174,4 @@ Check the resource attributes of the exported telemetry:
 If you see `opentelemetry-dotnet-instrumentation`, check how you configure the instrumentation:
 
 - With environment variables, check that `OTEL_DOTNET_AUTO_PLUGINS` is set in the application's environment. In Kubernetes, run `kubectl describe pod` and look at the container environment.
-- With a [declarative configuration file](#declarative-configuration), check that `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` is `true` and that the file lists the plugin under `plugins/development:`. Setting `OTEL_DOTNET_AUTO_PLUGINS` has no effect in this mode.
+- With a [declarative configuration file](#declarative-configuration), check that `OTEL_EXPERIMENTAL_FILE_BASED_CONFIGURATION_ENABLED` is `true` and that the file lists the plugin under `plugins/development`. Setting `OTEL_DOTNET_AUTO_PLUGINS` has no effect in this mode.
