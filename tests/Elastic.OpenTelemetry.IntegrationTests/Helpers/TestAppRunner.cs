@@ -26,6 +26,7 @@ internal sealed class TestAppRunner : IAsyncDisposable
 
 	private readonly string _appPath;
 	private readonly Dictionary<string, string> _environmentVariables;
+	private readonly IReadOnlyCollection<string> _removedVariables;
 	private readonly string _logDirectory;
 	private readonly bool _ownsLogDirectory;
 	private readonly object _stdoutLock = new();
@@ -42,9 +43,14 @@ internal sealed class TestAppRunner : IAsyncDisposable
 	/// Environment variables for the child process. EDOT log defaults are merged
 	/// underneath — caller-provided values take precedence.
 	/// </param>
-	public TestAppRunner(string appPath, Dictionary<string, string> environmentVariables)
+	/// <param name="removedVariables">
+	/// Variables to remove from the environment the child process inherits, so that a value set on the machine
+	/// running the tests cannot leak into a test that relies on a setting being absent.
+	/// </param>
+	public TestAppRunner(string appPath, Dictionary<string, string> environmentVariables, IReadOnlyCollection<string>? removedVariables = null)
 	{
 		_appPath = appPath;
+		_removedVariables = removedVariables ?? [];
 
 		// Use caller's log directory if specified, otherwise create a temp one
 		if (environmentVariables.TryGetValue("OTEL_DOTNET_AUTO_LOG_DIRECTORY", out var logDir))
@@ -143,6 +149,9 @@ internal sealed class TestAppRunner : IAsyncDisposable
 			UseShellExecute = false,
 			CreateNoWindow = true,
 		};
+
+		foreach (var variable in _removedVariables)
+			psi.EnvironmentVariables.Remove(variable);
 
 		foreach (var (key, value) in _environmentVariables)
 			psi.EnvironmentVariables[key] = value;
