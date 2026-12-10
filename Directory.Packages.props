@@ -56,6 +56,12 @@
         shipped in the OpenTelemetry.AutoInstrumentation zip distribution (net/ and netfx/).
     -->
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
+    <!--
+        Pinned for net462 to the patched version (GHSA-jhxf-6qff-p2jg / CVE-2026-128145).
+        OpenTelemetry.AutoInstrumentation 1.20.0 pulls 10.0.0 in transitively on .NET Framework.
+        Remove once the upstream dependency floor is >= 10.0.16.
+    -->
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <!-- Build -->
     <PackageVersion Include="Argu" Version="6.2.5" />
     <PackageVersion Include="Bullseye" Version="6.3.0" />
