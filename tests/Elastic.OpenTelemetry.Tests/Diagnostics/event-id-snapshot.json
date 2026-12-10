@@ -53,6 +53,14 @@
       "eventName": "AssemblyIntrospectionFailed"
     },
     {
+      "eventId": 14,
+      "eventName": "EndOfLifeRuntime"
+    },
+    {
+      "eventId": 15,
+      "eventName": "EndOfLifeRuntimeApproximate"
+    },
+    {
       "eventId": 20,
       "eventName": "ConfiguredSignalProvider"
     },

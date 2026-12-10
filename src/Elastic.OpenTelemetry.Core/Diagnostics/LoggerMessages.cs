@@ -68,6 +68,14 @@ internal static partial class LoggerMessages
 		Message = "Failed to log loaded assembly.")]
 	internal static partial void LogAssemblyIntrospectionFailed(this ILogger logger, Exception ex);
 
+	[LoggerMessage(EventId = 14, EventName = "EndOfLifeRuntime", Level = LogLevel.Warning, Message = "The runtime '{Runtime}' is {Reason}. It is past end of life and not supported by " +
+		"EDOT .NET. Upgrade to .NET {MinimumDotNet} or later, or .NET Framework 4.6.2 or later.")]
+	internal static partial void LogEndOfLifeRuntime(this ILogger logger, string runtime, string reason, int minimumDotNet);
+
+	[LoggerMessage(EventId = 15, EventName = "EndOfLifeRuntimeApproximate", Level = LogLevel.Warning, Message = "The runtime '{Runtime}' appears to be unsupported based on its build number. " +
+		"Ensure that you are running .NET Framework 4.6.2 or newer.")]
+	internal static partial void LogEndOfLifeRuntimeApproximate(this ILogger logger, string runtime);
+
 
 
 	[LoggerMessage(EventId = 20, EventName = "ConfiguredSignalProvider", Level = LogLevel.Debug, Message = "Configured EDOT defaults for {Signal} via the {ProviderBuilderType} (instance:{BuilderInstanceId}).")]
@@ -249,6 +257,8 @@ internal static partial class LoggerMessages
 	public static void LogDistroPreamble(this ILogger logger, SdkActivationMethod activationMethod, ElasticOpenTelemetryComponents components)
 	{
 		// This occurs once per initialisation, so we don't use `LoggerMessage`s.
+
+		EndOfLifeRuntime.LogWarningIfEndOfLife(logger);
 
 		if (!logger.IsEnabled(LogLevel.Information))
 			return;
