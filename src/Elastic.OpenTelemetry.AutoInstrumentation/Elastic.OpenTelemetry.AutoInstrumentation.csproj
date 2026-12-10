@@ -84,6 +84,8 @@
        unsafe accessors (AspNetCoreAccessors.cs) and takes no ASP.NET Core reference. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net462'">
     <Reference Include="System.Web" />
+    <!-- Lifts the vulnerable transitive System.Text.Json 10.0.0; see Directory.Packages.props. -->
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
 
 </Project>
