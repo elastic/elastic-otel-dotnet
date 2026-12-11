@@ -118,6 +118,8 @@ All scenarios register the SQL client when instrumentation assembly scanning is 
 
 EDOT .NET observes the `Elastic.Transport` source to collect traces from Elastic client libraries, such as `Elastic.Clients.{{es}}`, which is built upon the [Elastic transport](https://github.com/elastic/elastic-transport-net) layer.
 
+In the zero-code installation, upstream automatic instrumentation controls this subscription, including its instrumentation switches and file-based configuration. EDOT does not add a separate subscription.
+
 ### Instrumentation assembly scanning
 
 Instrumentation assembly scanning checks for the presence of the following contrib instrumentation packages,

@@ -7,6 +7,7 @@
 // (COR_ENABLE_PROFILING, COR_PROFILER, etc.).
 
 using System;
+using System.Diagnostics;
 using System.Threading;
 
 namespace AutoInstr.Console.Net462
@@ -16,6 +17,9 @@ namespace AutoInstr.Console.Net462
 		private static void Main()
 		{
 			System.Console.WriteLine("APP_STARTED");
+			using (var transport = new ActivitySource("Elastic.Transport"))
+			using (transport.StartActivity("transport-switch"))
+			{ }
 			Thread.Sleep(5000);
 			System.Console.WriteLine("APP_COMPLETE");
 		}

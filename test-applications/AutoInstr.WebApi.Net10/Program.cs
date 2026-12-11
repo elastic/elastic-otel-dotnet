@@ -9,6 +9,7 @@
 // - /headers is requested over a raw socket so that repeated header lines reach Kestrel as separate values; it
 //   is used by the HTTP header capture tests.
 
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text;
 
@@ -33,6 +34,10 @@ try
 {
 	var address = new Uri(app.Urls.First());
 	Console.WriteLine($"APP_STARTED {address}");
+
+	using var transport = new ActivitySource("Elastic.Transport");
+	using (transport.StartActivity("transport-switch"))
+	{ }
 
 	using (var client = new HttpClient { BaseAddress = address })
 	{

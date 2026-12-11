@@ -41,11 +41,5 @@ internal enum LogInstrumentation
 {
 	/// <summary>ILogger instrumentation.</summary>
 	// ReSharper disable once InconsistentNaming
-	ILogger,
-
-	/// <summary>log4net instrumentation.</summary>
-	Log4Net,
-
-	/// <summary>NLog instrumentation.</summary>
-	NLog
+	ILogger
 }
