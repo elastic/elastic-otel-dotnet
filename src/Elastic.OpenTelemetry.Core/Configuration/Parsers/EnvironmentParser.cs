@@ -62,6 +62,8 @@ internal class EnvironmentParser(IDictionary environmentVariables)
 		return (opted, instrumentations);
 	}
 
+	// These IDs preserve the SDK's released signal-selection behaviour, not upstream's instrumentation catalogue.
+	// Adding IDs can re-enable disabled SDK signals. Zero-code registration is owned by upstream.
 	internal (bool, HashSet<TraceInstrumentation>) EnabledTraceInstrumentations(bool allEnabled) =>
 		EnumerateEnabled(allEnabled, TraceInstrumentationExtensions.GetValues(), Signals.Traces, i => i.ToStringFast());
 
