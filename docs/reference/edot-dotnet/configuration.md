@@ -190,7 +190,7 @@ an OTLP endpoint. This can be useful when you want to test applications without 
 
 Allows EDOT .NET to be used without the instrumentation assembly scanning feature turned on. This prevents the automatic registration of instrumentation from referenced [OpenTelemetry contrib](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) instrumentation packages.
 
-For custom instrumentation selection in the NuGet installation, set this option to `true` and register the instrumentation you need explicitly. This does not disable EDOT's native activity source and meter subscriptions or its built-in resource detectors. It also prevents registration of resource detectors discovered through assembly scanning.
+For custom instrumentation selection in the NuGet installation, set this option to `true` and register the instrumentation you need explicitly. This doesn't turn off the native activity source and meter subscriptions or the built-in resource detectors in EDOT. It also prevents registration of resource detectors discovered through assembly scanning.
 
 | Configuration method | Key |
 |---|---|
