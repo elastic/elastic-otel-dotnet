@@ -15,7 +15,7 @@
     <!-- Remove MinVer inherited from Directory.Build.props — not needed for this standalone app -->
     <PackageReference Remove="MinVer" />
     <!-- Match the DiagnosticSource assembly bundled by OpenTelemetry.AutoInstrumentation 1.20.0. -->
-    <PackageReference Include="System.Diagnostics.DiagnosticSource" VersionOverride="11.0.0" />
+    <PackageReference Include="System.Diagnostics.DiagnosticSource" Version="11.0.0" />
   </ItemGroup>
 
   <!-- No Elastic references — the auto-instrumentation profiler injects everything. -->
