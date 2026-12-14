@@ -109,7 +109,6 @@ public class AutoInstrumentationPlugin :
 		{
 			logger.LogInformation("Configuring Elastic Distribution of OpenTelemetry .NET defaults for tracing auto-instrumentation.");
 
-			ElasticTracerProviderBuilderExtensions.AddActivitySourceWithLogging(builder, logger, "Elastic.Transport", "<n/a>");
 			ElasticTracerProviderBuilderExtensions.AddElasticProcessorsCore(builder, null, Components, null);
 
 			logger.LogConfiguredSignalProvider("Traces", nameof(TracerProviderBuilder), "<n/a>");

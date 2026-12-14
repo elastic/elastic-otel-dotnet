@@ -47,14 +47,8 @@ internal enum MetricInstrumentation
 	HttpClient,
 	/// <summary>OpenTelemetry.Instrumentation.Runtime metrics.</summary>
 	NetRuntime,
-	/// <summary>Npgsql metrics.</summary>
-	Npgsql,
 	/// <summary>OpenTelemetry.Instrumentation.Process metrics.</summary>
 	Process,
-	/// <summary>Quartz metrics.</summary>
-	Quartz,
 	/// <summary>NServiceBus metrics.</summary>
-	NServiceBus,
-	/// <summary>Microsoft.Data.SqlClient and System.Data.SqlClient metrics.</summary>
-	SqlClient
+	NServiceBus
 }

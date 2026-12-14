@@ -2,6 +2,8 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
+using System.Collections;
+using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -15,6 +17,33 @@ namespace Elastic.OpenTelemetry.Tests.Instrumentation;
 [Collection("CompositeLoggerSingleton")]
 public class InstrumentationRegistrationTests
 {
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void LegacyTraceSwitches_SelectTheSignalWithoutFilteringRegistrations(bool optIn)
+	{
+		var logger = new CapturingLogger();
+		var environment = new Hashtable
+		{
+			{ "OTEL_DOTNET_AUTO_TRACES_SQLCLIENT_INSTRUMENTATION_ENABLED", optIn ? "true" : "false" }
+		};
+		if (optIn)
+			environment["OTEL_DOTNET_AUTO_TRACES_INSTRUMENTATION_ENABLED"] = "false";
+		var options = new CompositeElasticOpenTelemetryOptions(environment)
+		{
+			SkipOtlpExporter = true,
+			AdditionalLogger = logger
+		};
+		var builder = Sdk.CreateTracerProviderBuilder();
+		builder.WithElasticDefaultsCore(options, null, null, new());
+		using var components = ComponentsFor(logger);
+		using var provider = builder.Build();
+
+		Assert.Equal(["System.Net.Http", "Elastic.Transport"], Names(logger, ActivitySourceAdded));
+		Assert.Equal(["GrpcNetClient", "SqlClient", "OpenTelemetry.Instrumentation.AspNetCore"], Names(logger, AddedViaReflection));
+		AssertNoFailures(logger);
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

@@ -409,24 +409,53 @@ public class CompositeElasticOpenTelemetryOptionsTests(ITestOutputHelper output)
 		Assert.Equal(Signals.All & ~disabledSignal, sut.Signals);
 	}
 
-	// An upstream instrumentation ID that EDOT does not know about must still keep its signal enabled, because
-	// the upstream auto-instrumentation honours the variable. These IDs all exist upstream in 1.20.0.
 	[Theory]
-	[InlineData(OTEL_DOTNET_AUTO_METRICS_INSTRUMENTATION_ENABLED, "OTEL_DOTNET_AUTO_METRICS_SQLCLIENT_INSTRUMENTATION_ENABLED", (int)Signals.Metrics)]
-	[InlineData(OTEL_DOTNET_AUTO_TRACES_INSTRUMENTATION_ENABLED, "OTEL_DOTNET_AUTO_TRACES_SQLITE_INSTRUMENTATION_ENABLED", (int)Signals.Traces)]
-	[InlineData(OTEL_DOTNET_AUTO_LOGS_INSTRUMENTATION_ENABLED, "OTEL_DOTNET_AUTO_LOGS_NLOG_INSTRUMENTATION_ENABLED", (int)Signals.Logs)]
-	public void SignalDisabled_ButSingleUpstreamInstrumentationEnabled_KeepsThatSignal(string signalVariable, string instrumentationVariable, int signalValue)
+	[InlineData("TRACES", "ADONET")]
+	[InlineData("TRACES", "RABBITMQ")]
+	[InlineData("TRACES", "SQLITE")]
+	[InlineData("TRACES", "WCFCORE")]
+	[InlineData("METRICS", "NPGSQL")]
+	[InlineData("METRICS", "QUARTZ")]
+	[InlineData("METRICS", "SQLCLIENT")]
+	[InlineData("LOGS", "LOG4NET")]
+	[InlineData("LOGS", "NLOG")]
+	public void UpstreamIdsNotRecognisedByReleasedSdk_DoNotChangeSignalSelection(string signal, string id)
 	{
-		// Signals is internal, so the expected flag is passed as an int to keep the test method public.
-		var signal = (Signals)signalValue;
-
-		var sut = new CompositeElasticOpenTelemetryOptions(new Hashtable
+		var signalVariable = $"OTEL_DOTNET_AUTO_{signal}_INSTRUMENTATION_ENABLED";
+		var instrumentationVariable = $"OTEL_DOTNET_AUTO_{signal}_{id}_INSTRUMENTATION_ENABLED";
+		var defaults = new CompositeElasticOpenTelemetryOptions(new Hashtable());
+		var individualDisabled = new CompositeElasticOpenTelemetryOptions(new Hashtable
+		{
+			{ instrumentationVariable, "false" }
+		});
+		var signalDisabled = new CompositeElasticOpenTelemetryOptions(new Hashtable
+		{
+			{ signalVariable, "false" }
+		});
+		var individualOptIn = new CompositeElasticOpenTelemetryOptions(new Hashtable
 		{
 			{ signalVariable, "false" },
 			{ instrumentationVariable, "true" }
 		});
 
-		Assert.True(sut.Signals.HasFlagFast(signal));
+		Assert.Equal(defaults, individualDisabled);
+		Assert.Equal(signalDisabled, individualOptIn);
+	}
+
+	[Theory]
+	[InlineData("TRACES", "ASPNET;ASPNETCORE;AZURE;ELASTICSEARCH;ELASTICTRANSPORT;ENTITYFRAMEWORKCORE;GRAPHQL;GRPCNETCLIENT;HTTPCLIENT;KAFKA;MASSTRANSIT;MONGODB;MYSQLCONNECTOR;MYSQLDATA;NPGSQL;NSERVICEBUS;ORACLEMDA;QUARTZ;SQLCLIENT;STACKEXCHANGEREDIS;WCFCLIENT;WCFSERVICE")]
+	[InlineData("METRICS", "ASPNET;ASPNETCORE;HTTPCLIENT;NETRUNTIME;PROCESS;NSERVICEBUS")]
+	[InlineData("LOGS", "ILOGGER")]
+	public void AllReleasedInstrumentationIdsDisabled_DisablesTheSignal(string signal, string ids)
+	{
+		var environment = new Hashtable();
+		foreach (var id in ids.Split(';'))
+			environment[$"OTEL_DOTNET_AUTO_{signal}_{id}_INSTRUMENTATION_ENABLED"] = "false";
+
+		var sut = new CompositeElasticOpenTelemetryOptions(environment);
+		var disabledSignal = Enum.Parse<Signals>(signal, ignoreCase: true);
+
+		Assert.Equal(Signals.All & ~disabledSignal, sut.Signals);
 	}
 
 	[Fact]

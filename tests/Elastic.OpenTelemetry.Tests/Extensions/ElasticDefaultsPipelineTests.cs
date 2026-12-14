@@ -719,6 +719,34 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	// Disabled signals.
 	// ---------------------------------------------------------------------------------------------------------
 
+	[Theory]
+	[InlineData("OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED=false", false)]
+	[InlineData("OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED=false;OTEL_DOTNET_AUTO_LOGS_NLOG_INSTRUMENTATION_ENABLED=true", false)]
+	[InlineData("OTEL_DOTNET_AUTO_LOGS_INSTRUMENTATION_ENABLED=false;OTEL_DOTNET_AUTO_LOGS_NLOG_INSTRUMENTATION_ENABLED=true", false)]
+	[InlineData("OTEL_DOTNET_AUTO_LOGS_INSTRUMENTATION_ENABLED=false;OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED=true", true)]
+	public void LegacyLogSwitches_PreserveHostedProviderAndExportSelection(string variables, bool logsEnabled)
+	{
+		var environment = new Hashtable();
+		foreach (var variable in variables.Split(';'))
+		{
+			var pair = variable.Split('=', 2);
+			environment[pair[0]] = pair[1];
+		}
+		var options = new CompositeElasticOpenTelemetryOptions(environment);
+		using var built = BuildHosted(services =>
+		{
+			services.AddLogging();
+			services.AddElasticOpenTelemetryCore(options, default);
+		});
+		var category = NewName();
+		built.Services.GetRequiredService<ILoggerFactory>().CreateLogger(category).LogWarning("probe");
+		built.LoggerProvider?.ForceFlush(10_000);
+
+		Assert.Equal(logsEnabled, built.LoggerProvider is not null);
+		Assert.Equal(logsEnabled ? 1 : 0, built.LogExporters);
+		Assert.Equal(logsEnabled ? 1 : 0, built.Otlp.RequestsTo("/v1/logs", containing: category).Length);
+	}
+
 	[Fact]
 	public void DisabledSignal_IsNotConfigured_OnTheCompositePath()
 	{
