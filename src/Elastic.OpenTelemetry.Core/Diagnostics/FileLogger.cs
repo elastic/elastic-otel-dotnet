@@ -102,31 +102,9 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 			_streamWriter.WriteLine("DateTime (UTC)                Thread  SpanId  Level         Message");
 			_streamWriter.WriteLine();
 
-			WritingTask = Task.Run(async () =>
-			{
-				var cancellationToken = _cancellationTokenSource.Token;
-
-				while (true)
-				{
-					try
-					{
-						await _logSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-					}
-					catch (OperationCanceledException)
-					{
-						// Cancellation requested, exit the loop
-						break;
-					}
-
-					// Process all queued log entries
-					if (!DrainQueue())
-						return;
-				}
-
-				// Flush remaining log entries before exiting. Dispose waits for this task before
-				// disposing the stream, so entries queued prior to shutdown are not lost.
-				DrainQueue();
-			});
+			// A dedicated thread rather than the thread pool, so that entries are still written when the pool is starved,
+			// including while the process exits, when later ProcessExit handlers may log.
+			WritingTask = Task.Factory.StartNew(WriteQueuedEntries, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
 			_streamWriter.AutoFlush = true; // Ensure we don't lose logs by not flushing to the file.
 
@@ -179,7 +157,9 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 
 			// Only the writing task touches the stream. A queued marker also waits for an entry already dequeued
 			// by that task, without allowing a stalled write to block the process-exit thread indefinitely.
-			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			// Continuations run synchronously: the only one is this wait's, and on .NET Framework running it asynchronously
+			// queues it to the thread pool, so a starved pool would hold this thread for the whole time remaining.
+			var completion = new TaskCompletionSource<bool>();
 			_logQueue.Enqueue((null, completion));
 			SignalWritingTask();
 			completion.Task.Wait(timeRemaining);
@@ -199,6 +179,32 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		var handler = Interlocked.Exchange(ref _processExitHandler, null);
 		if (handler is not null)
 			AppDomain.CurrentDomain.ProcessExit -= handler;
+	}
+
+	private void WriteQueuedEntries()
+	{
+		var cancellationToken = _cancellationTokenSource.Token;
+
+		while (true)
+		{
+			try
+			{
+				_logSemaphore.Wait(cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				// Cancellation requested, exit the loop
+				break;
+			}
+
+			// Process all queued log entries
+			if (!DrainQueue())
+				return;
+		}
+
+		// Flush remaining log entries before exiting. Dispose waits for this task before
+		// disposing the stream, so entries queued prior to shutdown are not lost.
+		DrainQueue();
 	}
 
 	// Returns false once nothing more can be written, because the stream is closed or a write failed.
