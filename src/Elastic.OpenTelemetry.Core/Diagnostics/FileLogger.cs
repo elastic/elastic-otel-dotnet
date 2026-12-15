@@ -83,6 +83,8 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		if (!FileLoggingEnabled)
 			return;
 
+		Stream? stream = null;
+
 		try
 		{
 			// This naming resembles the naming structure for OpenTelemetry log files.
@@ -95,18 +97,20 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 				Directory.CreateDirectory(logDirectory);
 
 			// StreamWriter.Dispose disposes underlying stream too.
-			var stream = createStream?.Invoke(LogFilePath) ?? new FileStream(LogFilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
+			stream = createStream?.Invoke(LogFilePath) ?? new FileStream(LogFilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
 
 			_streamWriter = new StreamWriter(stream, Encoding.UTF8);
 
 			_streamWriter.WriteLine("DateTime (UTC)                Thread  SpanId  Level         Message");
 			_streamWriter.WriteLine();
 
+			// Ensure we don't lose logs by not flushing to the file. This flushes the header, so it can fail (for example, on
+			// a full disk): do it before starting the writer, which nothing would stop once file logging is disabled.
+			_streamWriter.AutoFlush = true;
+
 			// A dedicated thread rather than the thread pool, so that entries are still written when the pool is starved,
 			// including while the process exits, when later ProcessExit handlers may log.
 			WritingTask = Task.Factory.StartNew(WriteQueuedEntries, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-
-			_streamWriter.AutoFlush = true; // Ensure we don't lose logs by not flushing to the file.
 
 			// Entries are written by a background task, so a short-lived process (for example a native AOT console app) can
 			// exit with entries still queued. Nothing else is guaranteed to dispose this logger before exit, so wait for
@@ -123,6 +127,18 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		}
 		catch (Exception ex)
 		{
+			// Release the file. The stream rather than the writer, which would try again to flush what it buffers.
+			try
+			{
+				stream?.Dispose();
+			}
+			catch
+			{
+				// Already reporting the original failure.
+			}
+
+			_streamWriter = StreamWriter.Null;
+
 			BootstrapLogger.Log($"{nameof(FileLogger)}: [ERROR] An exception occurred while initializing the file logger: {ex.Message}.");
 
 			if (options?.AdditionalLogger is not null)

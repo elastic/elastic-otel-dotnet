@@ -431,6 +431,29 @@ public class FileLoggerTests : IDisposable
 	}
 
 	[Fact]
+	public void Constructor_WhenHeaderWriteFails_DisablesLoggingAndReleasesResources()
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		using var stream = new FailingFlushStream();
+		stream.FailWrites();
+		var logger = new FileLogger(CreateOptions(logDirectory), TimeSpan.FromSeconds(10), _ => stream);
+
+		try
+		{
+			Assert.False(logger.FileLoggingEnabled);
+
+			// Nothing signals or stops the writer once file logging is disabled, so it must not have been started.
+			Assert.True(logger.WritingTask.IsCompleted);
+			Assert.False(stream.CanWrite);
+		}
+		finally
+		{
+			logger.Dispose();
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Fact]
 	public void Log_AfterDispose_DoesNotThrow()
 	{
 		var logDirectory = CreateLogDirectoryPath();
