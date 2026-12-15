@@ -5,7 +5,6 @@
 using Elastic.OpenTelemetry.Exporters;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
-using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 
 namespace Elastic.OpenTelemetry.Tests.Exporters;
@@ -79,6 +78,16 @@ public class MetricTemporalityPreferenceTests
 	[InlineData("cumulative", MetricReaderTemporalityPreference.Cumulative)]
 	[InlineData("CUMULATIVE", MetricReaderTemporalityPreference.Cumulative)]
 	[InlineData("lowmemory", MetricReaderTemporalityPreference.LowMemory)]
+	// The SDK parses with Enum.TryParse, which also accepts surrounding whitespace, numbers and combined flags.
+	[InlineData(" cumulative ", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("cumulative ", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("1", MetricReaderTemporalityPreference.Cumulative)]
+	[InlineData("3", MetricReaderTemporalityPreference.LowMemory)]
+	[InlineData("Cumulative, Delta", MetricReaderTemporalityPreference.LowMemory)]
+	// Values the SDK rejects leave the EDOT default in place.
+	[InlineData(" ", MetricReaderTemporalityPreference.Delta)]
+	[InlineData("low_memory", MetricReaderTemporalityPreference.Delta)]
+	[InlineData("cumulative;", MetricReaderTemporalityPreference.Delta)]
 	public void AutoInstrumentationCallShape_HonoursTheEnvironmentVariable(string? value, MetricReaderTemporalityPreference expected)
 	{
 		var previous = Environment.GetEnvironmentVariable(Setting);
@@ -89,7 +98,7 @@ public class MetricTemporalityPreferenceTests
 			MetricReaderTemporalityPreference? actual = null;
 
 			using var provider = Sdk.CreateMeterProviderBuilder()
-				.AddOtlpExporter((OtlpExporterOptions _, MetricReaderOptions reader) =>
+				.AddOtlpExporter((_, reader) =>
 				{
 					MetricReaderDefaults.ProfilerMetricReaderOptions(reader);
 					actual = reader.TemporalityPreference;
@@ -133,7 +142,7 @@ public class MetricTemporalityPreferenceTests
 			MetricReaderTemporalityPreference? actual = null;
 
 			using var provider = Sdk.CreateMeterProviderBuilder()
-				.AddOtlpExporter((OtlpExporterOptions _, MetricReaderOptions reader) =>
+				.AddOtlpExporter((_, reader) =>
 				{
 					// What the profiler does in file-based mode: the file's value (cumulative when omitted).
 					reader.TemporalityPreference = MetricReaderTemporalityPreference.Cumulative;
