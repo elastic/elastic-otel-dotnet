@@ -168,6 +168,79 @@ public class FileLoggerTests : IDisposable
 	}
 
 	[Fact]
+	public async Task ProcessExit_WhenLastWriteIsInFlight_WaitsForWrite()
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		using var stream = new BlockingFlushStream();
+		var logger = new FileLogger(CreateOptions(logDirectory), TimeSpan.FromSeconds(30), _ => stream);
+		Task? processExit = null;
+
+		try
+		{
+			Assert.True(logger.FileLoggingEnabled);
+
+			stream.BlockWrites();
+			logger.Log(LogLevel.Information, default, "last entry", null, (s, _) => s);
+			await stream.WriteStarted.WaitAsync(TimeSpan.FromSeconds(10));
+
+			var processExitStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			processExit = Task.Run(() =>
+			{
+				processExitStarted.SetResult();
+				logger.OnProcessExit(null, EventArgs.Empty);
+			});
+			await processExitStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.NotSame(processExit, await Task.WhenAny(processExit, Task.Delay(100)));
+
+			stream.AllowWrites();
+			await processExit.WaitAsync(TimeSpan.FromSeconds(2));
+			Assert.Contains("last entry", Encoding.UTF8.GetString(stream.ToArray()));
+		}
+		finally
+		{
+			stream.AllowWrites();
+			if (processExit is not null)
+				await processExit.WaitAsync(TimeSpan.FromSeconds(10));
+			await logger.DisposeAsync();
+			await stream.Disposed.WaitAsync(TimeSpan.FromSeconds(10));
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Fact]
+	public async Task Log_AfterProcessExit_WhenWriteStalls_DoesNotBlock()
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		using var stream = new BlockingFlushStream();
+		var logger = new FileLogger(CreateOptions(logDirectory), TimeSpan.FromSeconds(30), _ => stream);
+		Task? log = null;
+
+		try
+		{
+			Assert.True(logger.FileLoggingEnabled);
+
+			logger.OnProcessExit(null, EventArgs.Empty);
+			stream.BlockWrites();
+
+			log = Task.Run(() => logger.Log(LogLevel.Information, default, "after exit", null, (s, _) => s));
+			await stream.WriteStarted.WaitAsync(TimeSpan.FromSeconds(10));
+			await log.WaitAsync(TimeSpan.FromSeconds(2));
+
+			Assert.False(stream.Disposed.IsCompleted);
+		}
+		finally
+		{
+			stream.AllowWrites();
+			if (log is not null)
+				await log.WaitAsync(TimeSpan.FromSeconds(10));
+			await logger.DisposeAsync();
+			await stream.Disposed.WaitAsync(TimeSpan.FromSeconds(10));
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Fact]
 	public async Task ProcessExit_WhenWriterIsStalled_DoesNotBlock()
 	{
 		var logDirectory = CreateLogDirectoryPath();

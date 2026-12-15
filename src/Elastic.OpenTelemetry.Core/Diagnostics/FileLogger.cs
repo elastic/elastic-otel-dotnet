@@ -34,8 +34,7 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 	// share a budget of about 2 seconds, and the handlers that run after ours include the final telemetry flush.
 	private static readonly TimeSpan ExitTimeLimit = TimeSpan.FromMilliseconds(500);
 
-	private readonly object _writeLock = new();
-	private readonly ConcurrentQueue<string> _logQueue = new();
+	private readonly ConcurrentQueue<(string? LogEntry, TaskCompletionSource<bool>? Completion)> _logQueue = new();
 	private readonly SemaphoreSlim _logSemaphore = new(0);
 	private readonly CancellationTokenSource _cancellationTokenSource = new();
 	private readonly StreamWriter _streamWriter;
@@ -120,20 +119,20 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 					}
 
 					// Process all queued log entries
-					if (!DrainQueue(Timeout.InfiniteTimeSpan))
+					if (!DrainQueue())
 						return;
 				}
 
 				// Flush remaining log entries before exiting. Dispose waits for this task before
 				// disposing the stream, so entries queued prior to shutdown are not lost.
-				DrainQueue(Timeout.InfiniteTimeSpan);
+				DrainQueue();
 			});
 
 			_streamWriter.AutoFlush = true; // Ensure we don't lose logs by not flushing to the file.
 
 			// Entries are written by a background task, so a short-lived process (for example a native AOT console app) can
-			// exit with entries still queued. Nothing else is guaranteed to dispose this logger before exit, so write the
-			// queue, and every entry logged after that, synchronously once the process exits.
+			// exit with entries still queued. Nothing else is guaranteed to dispose this logger before exit, so wait for
+			// queued and subsequent entries to be written, within a shared shutdown budget.
 			_processExitHandler = OnProcessExit;
 			AppDomain.CurrentDomain.ProcessExit += _processExitHandler;
 
@@ -160,29 +159,37 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 
 	// ProcessExit handlers run in the order they were subscribed, and ours is usually subscribed first. The handlers after
 	// it, such as the one that disposes the OpenTelemetry providers and makes the final export, may still log. So rather
-	// than disposing, switch to writing synchronously: nothing waits for the writing task once the process is exiting.
+	// than disposing, wait for writes within a bounded budget while continuing to accept entries from later handlers.
 	internal void OnProcessExit(object? sender, EventArgs e)
 	{
 		_exiting = true;
-		DrainQueueWhileExiting();
+		FlushWhileExiting();
 	}
 
-	// Writes on the calling thread, within what is left of the time allowed for writes once the process is exiting. That
-	// time is shared, so a stalled write or a slow disk cannot hold up each later caller in turn. Anything still queued
-	// is left to the writing task, which may get to it before the process ends.
-	private void DrainQueueWhileExiting()
+	private void FlushWhileExiting()
 	{
+		if (WritingTask.IsCompleted)
+			return;
+
 		var timeRemaining = ExitTimeRemaining;
 
 		if (timeRemaining > TimeSpan.Zero)
 		{
 			var stopwatch = Stopwatch.StartNew();
-			DrainQueue(timeRemaining);
+
+			// Only the writing task touches the stream. A queued marker also waits for an entry already dequeued
+			// by that task, without allowing a stalled write to block the process-exit thread indefinitely.
+			var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_logQueue.Enqueue((null, completion));
+			SignalWritingTask();
+			completion.Task.Wait(timeRemaining);
+
 			Interlocked.Add(ref _exitTimeRemainingTicks, -stopwatch.Elapsed.Ticks);
 		}
-
-		if (!_logQueue.IsEmpty)
+		else
+		{
 			SignalWritingTask();
+		}
 	}
 
 	private TimeSpan ExitTimeRemaining => TimeSpan.FromTicks(Math.Max(0, Interlocked.Read(ref _exitTimeRemainingTicks)));
@@ -194,36 +201,17 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 			AppDomain.CurrentDomain.ProcessExit -= handler;
 	}
 
-	// Writes queued entries in order. Each entry is dequeued and written under the lock, so the writing task and callers
-	// writing after process exit cannot reorder entries. Waiting for the lock and writing stop once timeLimit has elapsed,
-	// so a stalled write cannot hold up the caller; anything left stays queued for the writing task.
-	// The stream is not opened for asynchronous I/O, so writing synchronously costs nothing over writing asynchronously.
 	// Returns false once nothing more can be written, because the stream is closed or a write failed.
-	private bool DrainQueue(TimeSpan timeLimit)
+	private bool DrainQueue()
 	{
-		var stopwatch = Stopwatch.StartNew();
-
-		while (!_logQueue.IsEmpty)
+		while (_logQueue.TryDequeue(out var entry))
 		{
-			var lockTimeout = Timeout.InfiniteTimeSpan;
-
-			if (timeLimit != Timeout.InfiniteTimeSpan)
-			{
-				lockTimeout = timeLimit - stopwatch.Elapsed;
-
-				if (lockTimeout <= TimeSpan.Zero)
-					return true;
-			}
-
-			if (!Monitor.TryEnter(_writeLock, lockTimeout))
-				return true;
-
-			Exception? writeFailure = null;
-
 			try
 			{
-				if (_logQueue.TryDequeue(out var logEntry))
-					_streamWriter.WriteLine(logEntry);
+				if (entry.LogEntry is not null)
+					_streamWriter.WriteLine(entry.LogEntry);
+
+				entry.Completion?.TrySetResult(true);
 			}
 			catch (ObjectDisposedException)
 			{
@@ -231,17 +219,7 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 			}
 			catch (Exception ex)
 			{
-				writeFailure = ex;
-			}
-			finally
-			{
-				Monitor.Exit(_writeLock);
-			}
-
-			if (writeFailure is not null)
-			{
-				// Reported outside the lock, as the additional logger may route back into this logger.
-				OnWriteFailed(writeFailure);
+				OnWriteFailed(ex);
 				return false;
 			}
 		}
@@ -255,9 +233,10 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		// after the writing task exits, so continuing to enqueue would grow memory without bound.
 		_writingFailed = true;
 
-		while (_logQueue.TryDequeue(out _))
+		while (_logQueue.TryDequeue(out var entry))
 		{
-			// Discard entries that can no longer be written.
+			// Discard entries that can no longer be written, and release any shutdown waiters.
+			entry.Completion?.TrySetResult(false);
 		}
 
 		BootstrapLogger.Log($"{nameof(FileLogger)}: [ERROR] An exception occurred while writing to the log file: {ex.Message}.");
@@ -279,11 +258,11 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		if (exception is not null)
 			logLine = $"{logLine}{Environment.NewLine}{exception}";
 
-		_logQueue.Enqueue(logLine);
+		_logQueue.Enqueue((logLine, null));
 
 		// Checked after enqueueing: if the process starts exiting in between, the exit handler writes this entry.
 		if (_exiting)
-			DrainQueueWhileExiting();
+			FlushWhileExiting();
 		else
 			SignalWritingTask();
 	}
@@ -364,9 +343,8 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 
 		UnsubscribeProcessExit();
 
-		// Once the process is exiting, the writing task may not get a thread before the process ends.
 		if (_exiting)
-			DrainQueueWhileExiting();
+			FlushWhileExiting();
 
 		_cancellationTokenSource.Cancel();
 		_logSemaphore.Release();
@@ -384,9 +362,7 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 	{
 		try
 		{
-			// Under the lock, so the stream is not closed during a write made after process exit.
-			lock (_writeLock)
-				_streamWriter.Dispose();
+			_streamWriter.Dispose();
 		}
 		catch (Exception ex)
 		{
