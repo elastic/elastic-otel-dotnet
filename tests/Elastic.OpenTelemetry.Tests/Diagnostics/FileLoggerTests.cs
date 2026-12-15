@@ -187,19 +187,103 @@ public class FileLoggerTests : IDisposable
 
 			// On .NET Framework, all ProcessExit handlers share a budget of about 2 seconds. A handler that runs past it
 			// kills the process, so the handlers after ours (including the final telemetry flush) never run. Those later
-			// handlers may also log, which must not block either.
+			// handlers may also log, which must not block either, even when they log several entries.
 			var processExit = Task.Run(() =>
 			{
 				logger.OnProcessExit(null, EventArgs.Empty);
-				logger.Log(LogLevel.Information, default, "after exit", null, (s, _) => s);
+
+				for (var i = 0; i < 5; i++)
+					logger.Log(LogLevel.Information, default, $"after exit {i}", null, (s, _) => s);
 			});
 
 			await processExit.WaitAsync(TimeSpan.FromSeconds(2));
+
+			// Entries that could not be written in time are left to the writing task, which writes them if the process lives.
+			stream.AllowWrites();
+			await logger.DisposeAsync();
+			await stream.Disposed.WaitAsync(TimeSpan.FromSeconds(10));
+
+			var contents = Encoding.UTF8.GetString(stream.ToArray());
+			Assert.Contains("queued entry", contents);
+			Assert.Contains("after exit 4", contents);
 		}
 		finally
 		{
 			stream.AllowWrites();
 			await logger.DisposeAsync();
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task Dispose_AfterProcessExit_WritesQueuedEntriesAndCanBeRepeated(bool disposeAsync)
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		var logger = new FileLogger(CreateOptions(logDirectory));
+
+		try
+		{
+			Assert.True(logger.FileLoggingEnabled);
+
+			logger.OnProcessExit(null, EventArgs.Empty);
+			logger.Log(LogLevel.Information, default, "[after-exit]", null, (s, _) => s);
+
+			var exception = await Record.ExceptionAsync(async () =>
+			{
+				await DisposeLoggerAsync(logger, disposeAsync);
+				await DisposeLoggerAsync(logger, disposeAsync);
+				logger.Log(LogLevel.Information, default, "[after-dispose]", null, (s, _) => s);
+			});
+
+			Assert.Null(exception);
+
+			var contents = ReadLogFile(logger);
+			Assert.Contains("[after-exit]", contents);
+			Assert.DoesNotContain("[after-dispose]", contents);
+		}
+		finally
+		{
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Fact]
+	public async Task Dispose_ConcurrentWithProcessExit_WritesAllEntries()
+	{
+		const int entryCount = 1000;
+
+		var logDirectory = CreateLogDirectoryPath();
+		var logger = new FileLogger(CreateOptions(logDirectory));
+
+		try
+		{
+			Assert.True(logger.FileLoggingEnabled);
+
+			for (var i = 0; i < entryCount; i++)
+				logger.Log(LogLevel.Information, default, $"[entry-{i:D4}]", null, (s, _) => s);
+
+			// For example, the host disposing the logger on the main thread while ProcessExit is raised.
+			var exception = await Record.ExceptionAsync(() => Task.WhenAll(
+				Task.Run(logger.Dispose),
+				Task.Run(() => logger.OnProcessExit(null, EventArgs.Empty))));
+
+			Assert.Null(exception);
+
+			// If Dispose timed out waiting, the writing task may still be writing the last entries.
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			var contents = ReadLogFile(logger);
+
+			var missing = Enumerable.Range(0, entryCount)
+				.Where(i => !contents.Contains($"[entry-{i:D4}]"))
+				.ToList();
+
+			Assert.Empty(missing);
+		}
+		finally
+		{
 			DeleteDirectory(logDirectory);
 		}
 	}
