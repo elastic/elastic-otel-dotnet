@@ -20,48 +20,42 @@ internal static class ContribTraceInstrumentation
 		new()
 		{
 			Name = "AWS",
-			AssemblyName = "OpenTelemetry.Instrumentation.AWS",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.AWS",
 			InstrumentationMethod = "AddAWSInstrumentation"
 		},
 
 		new()
 		{
 			Name = "ElasticsearchClient (NEST)",
-			AssemblyName = "OpenTelemetry.Instrumentation.ElasticsearchClient",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.ElasticsearchClient",
 			InstrumentationMethod = "AddElasticsearchClientInstrumentation"
 		},
 
 		new()
 		{
 			Name = "EntityFrameworkCore",
-			AssemblyName = "OpenTelemetry.Instrumentation.EntityFrameworkCore",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.EntityFrameworkCore",
 			InstrumentationMethod = "AddEntityFrameworkCoreInstrumentation"
 		},
 
 		new()
 		{
 			Name = "GrpcNetClient",
-			AssemblyName = "OpenTelemetry.Instrumentation.GrpcNetClient",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.GrpcNetClient",
 			InstrumentationMethod = "AddGrpcClientInstrumentation"
 		},
 
 		new()
 		{
 			Name = "GrpcCore",
-			AssemblyName = "OpenTelemetry.Instrumentation.GrpcCore",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.GrpcCore",
 			InstrumentationMethod = "AddGrpcCoreInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Hangfire",
-			AssemblyName = "OpenTelemetry.Instrumentation.Hangfire",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.Hangfire",
 			InstrumentationMethod = "AddHangfireInstrumentation"
 		},
 
@@ -73,72 +67,63 @@ internal static class ContribTraceInstrumentation
 		new()
 		{
 			Name = "HTTP",
-			AssemblyName = "OpenTelemetry.Instrumentation.Http",
-			FullyQualifiedType = "OpenTelemetry.Trace.HttpClientInstrumentationTracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.HttpClientInstrumentationTracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.Http",
 			InstrumentationMethod = "AddHttpClientInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Kafka (Producer)",
-			AssemblyName = "OpenTelemetry.Instrumentation.ConfluentKafka",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.ConfluentKafka",
 			InstrumentationMethod = "AddKafkaProducerInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Kafka (Consumer)",
-			AssemblyName = "OpenTelemetry.Instrumentation.ConfluentKafka",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.ConfluentKafka",
 			InstrumentationMethod = "AddKafkaConsumerInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Owin",
-			AssemblyName = "OpenTelemetry.Instrumentation.Owin",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.Owin",
 			InstrumentationMethod = "AddOwinInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Quartz",
-			AssemblyName = "OpenTelemetry.Instrumentation.Quartz",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.Quartz",
 			InstrumentationMethod = "AddQuartzInstrumentation"
 		},
 
 		new()
 		{
 			Name = "ServiceFabricRemoting",
-			AssemblyName = "OpenTelemetry.Instrumentation.ServiceFabricRemoting",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.ServiceFabricRemoting",
 			InstrumentationMethod = "AddServiceFabricRemotingInstrumentation"
 		},
 
 		new()
 		{
 			Name = "SqlClient",
-			AssemblyName = "OpenTelemetry.Instrumentation.SqlClient",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.SqlClient",
 			InstrumentationMethod = "AddSqlClientInstrumentation"
 		},
 
 		new()
 		{
 			Name = "StackExchangeRedis",
-			AssemblyName = "OpenTelemetry.Instrumentation.StackExchangeRedis",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.StackExchangeRedis",
 			InstrumentationMethod = "AddRedisInstrumentation"
 		},
 
 		new()
 		{
 			Name = "WCF",
-			AssemblyName = "OpenTelemetry.Instrumentation.Wcf",
-			FullyQualifiedType = "OpenTelemetry.Trace.TracerProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Trace.TracerProviderBuilderExtensions, OpenTelemetry.Instrumentation.Wcf",
 			InstrumentationMethod = "AddWcfInstrumentation"
 		},
 	];

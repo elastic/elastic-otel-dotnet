@@ -23,24 +23,21 @@ internal static class ContribResourceDetectors
 		new()
 		{
 			Name = "Container",
-			AssemblyName = "OpenTelemetry.Resources.Container",
-			FullyQualifiedType = "OpenTelemetry.Resources.ContainerResourceBuilderExtensions",
+			TypeName = "OpenTelemetry.Resources.ContainerResourceBuilderExtensions, OpenTelemetry.Resources.Container",
 			InstrumentationMethod = "AddContainerDetector"
 		},
 
 		new()
 		{
 			Name = "OperatingSystem",
-			AssemblyName = "OpenTelemetry.Resources.OperatingSystem",
-			FullyQualifiedType = "OpenTelemetry.Resources.OperatingSystemResourceBuilderExtensions",
+			TypeName = "OpenTelemetry.Resources.OperatingSystemResourceBuilderExtensions, OpenTelemetry.Resources.OperatingSystem",
 			InstrumentationMethod = "AddOperatingSystemDetector"
 		},
 
 		new()
 		{
 			Name = "Process",
-			AssemblyName = "OpenTelemetry.Resources.Process",
-			FullyQualifiedType = "OpenTelemetry.Resources.ProcessResourceBuilderExtensions",
+			TypeName = "OpenTelemetry.Resources.ProcessResourceBuilderExtensions, OpenTelemetry.Resources.Process",
 			InstrumentationMethod = "AddProcessDetector"
 		}
 	];

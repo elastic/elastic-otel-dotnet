@@ -42,9 +42,8 @@ internal static class LoadedAssemblyLogHelper
 	}
 
 	[UnconditionalSuppressMessage("SingleFile", "IL3000:AvoidAssemblyLocationInSingleFile",
-		Justification = "Assembly.Location is only accessed when RuntimeFeature.IsDynamicCodeSupported is true. " +
-		"In AoT/single-file scenarios the location is omitted and an empty string is handled gracefully, " +
-		"since this value is used only for diagnostic logging.")]
+		Justification = "The location is used only in a diagnostic log line. In a single-file app, which can still support " +
+		"dynamic code, Assembly.Location returns an empty string, which is logged as is. Native AOT skips the call.")]
 	private static void TryLog(ILogger logger, Assembly assembly)
 	{
 		if (!logger.IsEnabled(LogLevel.Debug))
