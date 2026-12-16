@@ -240,12 +240,15 @@ public class FileLoggerTests : IDisposable
 		}
 	}
 
-	[Fact]
-	public async Task ProcessExit_WhenWriterIsStalled_DoesNotBlock()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task ProcessExit_WhenWriterIsStalled_SharesBudgetWithLaterLogsAndDispose(bool disposeAsync)
 	{
 		var logDirectory = CreateLogDirectoryPath();
 		using var stream = new BlockingFlushStream();
 		var logger = new FileLogger(CreateOptions(logDirectory), TimeSpan.FromSeconds(30), _ => stream);
+		Task? processExit = null;
 
 		try
 		{
@@ -261,20 +264,22 @@ public class FileLoggerTests : IDisposable
 			// On .NET Framework, all ProcessExit handlers share a budget of about 2 seconds. A handler that runs past it
 			// kills the process, so the handlers after ours (including the final telemetry flush) never run. Those later
 			// handlers may also log, which must not block either, even when they log several entries.
-			var processExit = Task.Run(() =>
+			processExit = Task.Run(async () =>
 			{
 				logger.OnProcessExit(null, EventArgs.Empty);
 
 				for (var i = 0; i < 5; i++)
 					logger.Log(LogLevel.Information, default, $"after exit {i}", null, (s, _) => s);
+
+				await DisposeLoggerAsync(logger, disposeAsync);
 			});
 
 			await processExit.WaitAsync(TimeSpan.FromSeconds(2));
+			Assert.False(stream.Disposed.IsCompleted);
 
 			// Entries that could not be written in time are left to the writing task, which writes them if the process lives.
 			stream.AllowWrites();
-			await logger.DisposeAsync();
-			await stream.Disposed.WaitAsync(TimeSpan.FromSeconds(10));
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
 
 			var contents = Encoding.UTF8.GetString(stream.ToArray());
 			Assert.Contains("queued entry", contents);
@@ -283,7 +288,10 @@ public class FileLoggerTests : IDisposable
 		finally
 		{
 			stream.AllowWrites();
+			if (processExit is not null)
+				await processExit.WaitAsync(TimeSpan.FromSeconds(10));
 			await logger.DisposeAsync();
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
 			DeleteDirectory(logDirectory);
 		}
 	}
@@ -399,6 +407,48 @@ public class FileLoggerTests : IDisposable
 	}
 
 	[Theory]
+	[InlineData(false, false)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(true, true)]
+	public async Task Dispose_WhenCleanupStalls_ReturnsWithinTimeout(bool disposeAsync, bool processExit)
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		using var stream = new BlockingFlushStream();
+		var logger = new FileLogger(CreateOptions(logDirectory), TimeSpan.FromMilliseconds(100), _ => stream);
+		Task? dispose = null;
+
+		try
+		{
+			Assert.True(logger.FileLoggingEnabled);
+
+			if (processExit)
+				logger.OnProcessExit(null, EventArgs.Empty);
+
+			// No entries are queued: the next flush is StreamWriter.Dispose, even with AutoFlush enabled.
+			stream.BlockWrites();
+			dispose = Task.Run(() => DisposeLoggerAsync(logger, disposeAsync));
+			await stream.WriteStarted.WaitAsync(TimeSpan.FromSeconds(10));
+			await dispose.WaitAsync(TimeSpan.FromSeconds(2));
+
+			Assert.False(stream.Disposed.IsCompleted);
+
+			stream.AllowWrites();
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.True(stream.Disposed.IsCompleted);
+		}
+		finally
+		{
+			stream.AllowWrites();
+			if (dispose is not null)
+				await dispose.WaitAsync(TimeSpan.FromSeconds(10));
+			await logger.DisposeAsync();
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
 	public async Task Log_WhenWriteFails_DisablesLoggingAndDisposesCleanly(bool disposeAsync)
@@ -449,6 +499,33 @@ public class FileLoggerTests : IDisposable
 		finally
 		{
 			logger.Dispose();
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Fact]
+	public async Task Constructor_WhenEnabledAnnouncementFails_KeepsLoggingAndDisposesCleanly()
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		using var stream = new MemoryStream();
+		var options = CreateOptions(logDirectory);
+		options.AdditionalLogger = new ThrowingAnnouncementLogger();
+		var logger = new FileLogger(options, TimeSpan.FromSeconds(10), _ => stream);
+
+		try
+		{
+			Assert.True(logger.IsEnabled(LogLevel.Information));
+
+			logger.Log(LogLevel.Information, default, "[entry]", null, (s, _) => s);
+			await logger.DisposeAsync();
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+			Assert.Contains("[entry]", Encoding.UTF8.GetString(stream.ToArray()));
+			Assert.False(stream.CanWrite);
+		}
+		finally
+		{
+			await logger.DisposeAsync();
 			DeleteDirectory(logDirectory);
 		}
 	}
@@ -505,6 +582,19 @@ public class FileLoggerTests : IDisposable
 		using var stream = new FileStream(logger.LogFilePath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 		using var reader = new StreamReader(stream);
 		return reader.ReadToEnd();
+	}
+
+	private sealed class ThrowingAnnouncementLogger : ILogger
+	{
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+		{
+			if (logLevel == LogLevel.Information)
+				throw new IOException("Simulated enabled-announcement failure.");
+		}
 	}
 
 	// Stalls writes made after BlockWrites until AllowWrites. The logger flushes after every entry (AutoFlush), so blocking
