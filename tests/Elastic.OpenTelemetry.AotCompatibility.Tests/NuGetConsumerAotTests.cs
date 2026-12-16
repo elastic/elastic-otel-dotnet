@@ -105,11 +105,15 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 
 	[Trait("Category", "AotCompatibility")]
 	[Theory]
-	[InlineData(true, "net10.0")]
-	[InlineData(false, "net10.0")]
-	[InlineData(true, "net11.0")]
-	[InlineData(false, "net11.0")]
-	public async Task PackedWebConsumer_CapturesHeaders_WhenTrimmedOrNativeAot(bool nativeAot, string targetFramework)
+	[InlineData(true, "net10.0", false)]
+	[InlineData(true, "net10.0", true)]
+	[InlineData(false, "net10.0", false)]
+	[InlineData(false, "net10.0", true)]
+	[InlineData(true, "net11.0", false)]
+	[InlineData(true, "net11.0", true)]
+	[InlineData(false, "net11.0", false)]
+	[InlineData(false, "net11.0", true)]
+	public async Task PackedWebConsumer_CapturesHeaders_WhenTrimmedOrNativeAot(bool nativeAot, string targetFramework, bool replaceActivity)
 	{
 		const string projectName = "NuGetConsumer.WebApi.Net10";
 		var scratch = Path.Combine(Path.GetTempPath(), $"edot-web-consumer-{targetFramework}-{Guid.NewGuid():N}");
@@ -125,6 +129,8 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 					["ELASTIC_OTEL_SKIP_OTLP_EXPORTER"] = "true",
 					["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id",
 					["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id",
+					["EDOT_TEST_HTTP_CAPTURE_REPLACEMENT"] = replaceActivity ? "true" : "false",
+					["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN"] = replaceActivity ? "true" : "false",
 				},
 				output);
 
@@ -135,6 +141,13 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 			Assert.NotNull(record);
 			NativeAotCompatibilityTests.AssertTag(record, "http.request.header.x-request-id", "request-id");
 			NativeAotCompatibilityTests.AssertTag(record, "http.response.header.x-response-id", "response-id");
+			if (replaceActivity)
+			{
+				Assert.Contains("HOSTING_ACTIVITY_REPLACED=True", app.Output);
+				Assert.Contains("0af7651916cd43dd8448eb211c80319c b7ad6b7169203331", record);
+				Assert.Contains("USER_REQUEST_ENRICHER_CALLS=2", app.Output);
+				Assert.Contains("USER_RESPONSE_ENRICHER_CALLS=2", app.Output);
+			}
 		}
 		finally
 		{

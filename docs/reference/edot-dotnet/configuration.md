@@ -223,40 +223,19 @@ A comma-separated list of HTTP headers in `Key=Value` format to include in reque
 
 ### HTTP header capture
 
-EDOT .NET can record selected headers of incoming server HTTP requests and their responses as attributes on the server span, for ASP.NET Core and ASP.NET (.NET Framework), in both the NuGet and the zero-code (profiler) installation. Nothing is captured by default: you list each header name to capture.
+EDOT .NET can add selected HTTP request and response headers to traces of incoming requests. **No headers are captured by default.** Choose the header names you want to record.
 
-Header capture requires .NET 10 or later, or .NET Framework 4.6.2 or later.
+This works with ASP.NET Core on .NET 10 or later and ASP.NET on .NET Framework 4.6.2 or later, using either the NuGet package or zero-code installation. HTTP server instrumentation must also be enabled. For native AOT applications, register ASP.NET Core instrumentation explicitly.
 
 :::{important}
-A header on the list is captured with its actual value, exactly as the framework exposes it. EDOT .NET applies no redaction, has no deny list and does not parse cookies. Only list headers whose values are safe to store, and apply any redaction you require in your application or in the Collector before the data is stored.
+Only capture headers whose values are safe to store. EDOT .NET does not hide sensitive values or filter out headers such as `Authorization` or `Cookie`. If you need redaction, apply it in your application or the Collector before storing the data.
 :::
 
-How captured headers are recorded:
-
-* Request headers are captured as `http.request.header.<name>` when the request starts, before middleware such as forwarded-headers handling can change them. Response headers are captured as `http.response.header.<name>` when the request ends, so headers added late (for example in `OnStarting` callbacks) are included. Response trailers are not captured.
-* `<name>` is the configured name in lower case, for example `http.request.header.x-request-id`. Header lookup is case-insensitive.
-* Each value is a string array with one element per value the framework exposes. Values are not split or joined. An absent header produces no attribute. An empty value is one empty string.
-* Repeated request header lines depend on the web server. Kestrel exposes each line as a separate value. When the application is hosted in IIS (ASP.NET, or ASP.NET Core in-process), IIS combines the lines into one comma-joined value before the application sees it, and that value is captured as one element. For example, `X-Multi: m1` and `X-Multi: m2` are captured as `["m1", "m2"]` with Kestrel and as `["m1, m2"]` in IIS.
-* EDOT .NET never overwrites an attribute that is already present on the span.
-
-Requirements and limitations:
-
-* Headers are added after the server span is created, so they are not available to samplers. A sampling rule that matches on `http.request.header.<name>` does not see headers captured by EDOT .NET.
-* Capturing headers does not register server instrumentation. Your application must still trace incoming requests, for example with the ASP.NET Core instrumentation registered by EDOT .NET's assembly scanning or explicitly (explicit registration is required for native AOT).
-* ASP.NET Core: capture targets the hosting server span with W3C trace context propagation. Configurations where the instrumentation replaces that span, such as `EnableNewRootSpan` or a non-W3C propagator that creates a sibling span, are not supported: headers might be missing or recorded on a span that is not exported.
-* ASP.NET (.NET Framework): capture uses the request and response enrichers of the OpenTelemetry ASP.NET instrumentation and its `TelemetryHttpModule`. Response headers are captured only when IIS runs in integrated pipeline mode. In classic mode, they are skipped.
-* ASP.NET (.NET Framework) with the NuGet package: EDOT .NET chains its enrichers after any enricher configured earlier. An `EnrichWithHttpRequest` or `EnrichWithHttpResponse` delegate you assign in a callback registered after EDOT .NET's replaces EDOT .NET's unless your delegate calls the previous one. When `SkipInstrumentationAssemblyScanning` is `true`, EDOT .NET does not register the ASP.NET instrumentation, but it still configures header capture for the instrumentation you register explicitly with `AddAspNetInstrumentation()`, before or after `AddElasticOpenTelemetry`. Configuring capture never registers or activates the instrumentation. If you pass a callback to `AddAspNetInstrumentation` that assigns `EnrichWithHttpRequest` or `EnrichWithHttpResponse` after EDOT .NET has been configured, chain the previous delegate to preserve capture.
-
-With the zero-code installation, the upstream OpenTelemetry auto-instrumentation has its own header capture settings (`OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_CAPTURE_REQUEST_HEADERS` and related variables), which EDOT .NET neither reads nor changes. Configure each header through one mechanism only, preferably the Elastic settings. If a header is configured through both, the upstream value wins. Upstream records a single value as a string and, on ASP.NET Core, multiple values as one comma-joined string rather than an array.
-
-The central configuration keys `http_server_capture_request_headers` and `http_server_capture_response_headers` are reserved for these settings but are not yet applied by central configuration.
+Use exact header names, such as `X-Request-Id`. Names are case-insensitive. Wildcards are not supported, and invalid header names are ignored.
 
 #### `HttpServer.CaptureRequestHeaders`
 
-* Type: List of header names
-* Default: not set (no request headers are captured)
-
-The names of incoming request headers to capture on server spans. Names must be valid HTTP header names. Invalid names are ignored. A `*` entry and wildcards are not supported. A name that contains `*`, such as `x-forwarded-*`, only matches a header with exactly that name.
+The request headers to capture. Defaults to none.
 
 | Configuration method | Key |
 |---|---|
@@ -266,10 +245,7 @@ The names of incoming request headers to capture on server spans. Names must be 
 
 #### `HttpServer.CaptureResponseHeaders`
 
-* Type: List of header names
-* Default: not set (no response headers are captured)
-
-The names of response headers to capture on server spans. The same name rules apply as for `HttpServer.CaptureRequestHeaders`.
+The response headers to capture. Defaults to none.
 
 | Configuration method | Key |
 |---|---|
@@ -279,14 +255,14 @@ The names of response headers to capture on server spans. The same name rules ap
 
 #### Setting the header lists
 
-Environment variables take a comma-separated list. An empty value is treated as not set, so a list from `IConfiguration` still applies. To clear a list configured in a lower-precedence source, set the variable to `,`:
+Use comma-separated header names in environment variables:
 
 ```sh
 export ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS="X-Request-Id,Accept"
 export ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS="Content-Type"
 ```
 
-In `IConfiguration`, use either an array or a comma-separated string:
+In `appsettings.json`, use an array or a comma-separated string:
 
 ```json
 {
@@ -301,7 +277,7 @@ In `IConfiguration`, use either an array or a comma-separated string:
 }
 ```
 
-In code, set the lists on a new `HttpServerOptions` instance. An empty list turns capture off and overrides the environment and `IConfiguration`:
+Or configure the lists in code:
 
 ```csharp
 var options = new ElasticOpenTelemetryOptions
@@ -316,11 +292,24 @@ var options = new ElasticOpenTelemetryOptions
 builder.AddElasticOpenTelemetry(options);
 ```
 
-A list from a higher-precedence source replaces a lower one entirely. Lists are not merged. Names are trimmed, lower-cased and de-duplicated.
+Settings in code override environment variables, which override `IConfiguration`. Each list replaces the previous list rather than adding to it.
+
+To turn capture off, use an empty list in code or set the environment variable to `,`. An empty environment variable is treated as not set.
 
 :::{note}
-Within `IConfiguration`, configuration providers are combined before EDOT .NET reads them, and array entries are combined by index. A higher-precedence provider with a shorter or empty array does not remove the extra entries of a lower provider, and array entries from one provider are used even if another provider sets the same key to a string. To replace or clear a list reliably across configuration providers, use comma-separated strings consistently, or set the list through the environment variable or in code.
+If you set these lists in multiple .NET configuration sources, use comma-separated strings consistently. Arrays can retain entries from another source. Alternatively, override the list using an environment variable or code.
 :::
+
+#### Captured data and limitations
+
+Request headers appear on the server span as `http.request.header.<name>` and response headers as `http.response.header.<name>`. Names are lower-case, for example `http.request.header.x-request-id`. Values are string arrays as supplied by the web framework. IIS can combine repeated values into one comma-separated string. Missing headers are omitted, and existing span attributes are not overwritten.
+
+* Captured headers cannot be used in sampling rules because they are added after the sampling decision.
+* Response trailers are not captured.
+* On ASP.NET (.NET Framework), response header capture requires IIS integrated pipeline mode.
+* If you customize the `EnrichWithHttpRequest` or `EnrichWithHttpResponse` callbacks after configuring EDOT .NET, call the previous callback to preserve header capture. Custom callbacks should handle expected failures without throwing.
+* With zero-code instrumentation, avoid configuring the same header through both Elastic and OpenTelemetry header capture settings. OpenTelemetry's value takes precedence.
+* Header capture settings cannot yet be managed through central configuration.
 
 ### TLS configuration for OTLP endpoint
 

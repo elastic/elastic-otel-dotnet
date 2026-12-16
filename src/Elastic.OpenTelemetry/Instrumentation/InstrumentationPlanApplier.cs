@@ -63,9 +63,13 @@ internal static class InstrumentationPlanApplier
 						AddContribInstrumentationViaReflection(builder, logger, step.Catalogue, builderInstanceId);
 					break;
 				case InstrumentationStepKind.AddAspNetCoreTraceInstrumentation when builder is TracerProviderBuilder tracer:
-					if (InstrumentationFacts.RuntimeSupportsDynamicCode)
-						AspNetInstrumentation.AddAspNetCore(tracer, builderState);
+					AspNetInstrumentation.AddAspNetCore(tracer, builderState);
 					break;
+#if NET
+				case InstrumentationStepKind.ConfigureAspNetCoreHeaderCapture when builder is TracerProviderBuilder tracer:
+					AspNetInstrumentation.ConfigureAspNetCoreHeaderCapture(tracer, builderState);
+					break;
+#endif
 #if NETFRAMEWORK
 				case InstrumentationStepKind.AddAspNetTraceInstrumentation when builder is TracerProviderBuilder tracer:
 					AspNetInstrumentation.AddAspNet(tracer, builderState);

@@ -16,6 +16,7 @@ public class InstrumentationPlannerTests
 	private const string AspNetCore = InstrumentationPlanner.ContribAspNetCoreAssembly;
 	private const string ScanSkipped = "LogAssemblyScanningSkipped";
 	private const string AspNetCoreTraces = "AddAspNetCoreTraceInstrumentation";
+	private const string AspNetCoreCapture = "ConfigureAspNetCoreHeaderCapture";
 	private const string HttpAotWarning = $"WarnContribNotRegisteredOnNativeAot(System.Net.Http, {Http})";
 	private const string RuntimeAotWarning = $"WarnContribNotRegisteredOnNativeAot(System.Runtime, {Runtime})";
 
@@ -34,10 +35,10 @@ public class InstrumentationPlannerTests
 	// Framework family, dynamic code support, scanning disabled, assemblies on disk, ordered plan.
 	public static TheoryData<string, bool, bool, string[], string[]> TraceCases => new()
 	{
-		{ "Net", true, false, [], ["AddActivitySource(System.Net.Http)", "AddActivitySource(Elastic.Transport)", TraceCatalogue, AspNetCoreTraces] },
-		{ "Net", true, false, [Http], ["LogContribHttpFound", "AddActivitySource(Elastic.Transport)", TraceCatalogue, AspNetCoreTraces] },
-		{ "Net", false, false, [Http], ["LogContribHttpFound", HttpAotWarning, "AddActivitySource(Elastic.Transport)"] },
-		{ "Net", true, true, [], ["AddActivitySource(System.Net.Http)", "AddActivitySource(Elastic.Transport)", ScanSkipped] },
+		{ "Net", true, false, [], ["AddActivitySource(System.Net.Http)", "AddActivitySource(Elastic.Transport)", TraceCatalogue, AspNetCoreTraces, AspNetCoreCapture] },
+		{ "Net", true, false, [Http], ["LogContribHttpFound", "AddActivitySource(Elastic.Transport)", TraceCatalogue, AspNetCoreTraces, AspNetCoreCapture] },
+		{ "Net", false, false, [Http], ["LogContribHttpFound", HttpAotWarning, "AddActivitySource(Elastic.Transport)", AspNetCoreCapture] },
+		{ "Net", true, true, [], ["AddActivitySource(System.Net.Http)", "AddActivitySource(Elastic.Transport)", ScanSkipped, AspNetCoreCapture] },
 		{ "NetStandard", true, false, [Http], ["AddActivitySource(Elastic.Transport)", TraceCatalogue, AspNetCoreTraces] },
 		{ "NetFramework", true, false, [Http], ["AddActivitySource(Elastic.Transport)", TraceCatalogue, AspNetCoreTraces, "AddAspNetTraceInstrumentation", "ConfigureAspNetHeaderCapture"] },
 		{ "NetFramework", true, true, [], ["AddActivitySource(Elastic.Transport)", ScanSkipped, "ConfigureAspNetHeaderCapture"] }
@@ -130,6 +131,7 @@ public class InstrumentationPlannerTests
 		AssertStepPresence(plan, InstrumentationStepKind.AddAspNetCoreTraceInstrumentation, dynamicCode && !skipScanning);
 		AssertStepPresence(plan, InstrumentationStepKind.AddAspNetTraceInstrumentation, netFramework && !skipScanning);
 		AssertStepPresence(plan, InstrumentationStepKind.ConfigureAspNetHeaderCapture, netFramework);
+		AssertStepPresence(plan, InstrumentationStepKind.ConfigureAspNetCoreHeaderCapture, modernNet);
 		AssertScanningPolicy(plan, dynamicCode, skipScanning);
 	}
 

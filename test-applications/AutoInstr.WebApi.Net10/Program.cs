@@ -7,7 +7,9 @@
 //
 // - /ok, /healthz and /ok with a kube-probe user agent are used by the ignore-rules tests.
 // - /headers is requested over a raw socket so that repeated header lines reach Kestrel as separate values; it
-//   is used by the HTTP header capture tests.
+//   is used by the HTTP header capture tests. It carries a W3C parent and a different B3 parent. With the default
+//   propagators the contrib ASP.NET Core instrumentation keeps the hosting Activity; with OTEL_PROPAGATORS=b3multi or
+//   OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN=true it replaces it with its own.
 
 using System.Diagnostics;
 using System.Net.Sockets;
@@ -77,6 +79,10 @@ static async Task SendHeadersRequestAsync(Uri address)
 		"X-Shared-Multi: m2\r\n" +
 		"X-Elastic-Only: e1\r\n" +
 		"X-Elastic-Only: e2\r\n" +
+		"traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\r\n" +
+		"X-B3-TraceId: 463ac35c9f6413ad48485a3953bb6124\r\n" +
+		"X-B3-SpanId: a2fb4a1d1a96d312\r\n" +
+		"X-B3-Sampled: 1\r\n" +
 		"Connection: close\r\n" +
 		"\r\n";
 

@@ -234,6 +234,15 @@ internal static partial class LoggerMessages
 	internal static partial void LogHttpServerCaptureConflictingPolicy(this ILogger logger, Guid instanceId, string requestHeaders, string responseHeaders,
 		Guid otherInstanceId, string otherRequestHeaders, string otherResponseHeaders);
 
+	[LoggerMessage(EventId = 240, EventName = "AspNetCoreHeaderCaptureEnrichersInstalled", Level = LogLevel.Debug, Message = "Installed ASP.NET Core header " +
+		"capture enrichers. Chained an existing request enricher: {ChainedRequestEnricher}. Chained an existing response enricher: {ChainedResponseEnricher}.")]
+	internal static partial void LogAspNetCoreHeaderCaptureEnrichersInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
+
+	[LoggerMessage(EventId = 241, EventName = "AspNetCoreHeaderCaptureEnricherInstallationFailed", Level = LogLevel.Warning, Message = "Failed to install the " +
+		"ASP.NET Core header capture enrichers. Headers are still captured from the hosting events, but one direction can be missing when the ASP.NET Core " +
+		"instrumentation replaces the hosting span, for example for a new root span or a non-W3C propagator.")]
+	internal static partial void LogAspNetCoreHeaderCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
+
 	[LoggerMessage(EventId = 245, EventName = "AspNetCoreExceptionEnricherConfigurationFailed", Level = LogLevel.Error,
 		Message = "Failed to configure the ASP.NET Core exception enricher.")]
 	internal static partial void LogAspNetCoreExceptionEnricherConfigurationFailed(this ILogger logger, Exception exception);

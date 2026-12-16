@@ -9,22 +9,68 @@ namespace Elastic.OpenTelemetry.Instrumentation;
 /// </summary>
 internal enum InstrumentationStepKind
 {
+	/// <summary>
+	/// Subscribes to an activity source to collect traces.
+	/// </summary>
 	AddActivitySource,
+
+	/// <summary>
+	/// Subscribes to a meter to collect metrics.
+	/// </summary>
 	AddMeter,
+
+	/// <summary>
+	/// Adds host information to the telemetry resource.
+	/// </summary>
 	AddHostDetector,
+
+	/// <summary>
+	/// Adds process runtime information to the telemetry resource.
+	/// </summary>
 	AddProcessRuntimeDetector,
-	/// <summary>The contrib instrumentation is present, so the native source is not added.</summary>
+
+	/// <summary>
+	/// Logs that OpenTelemetry HTTP instrumentation is present, so built-in HTTP telemetry is not registered separately.
+	/// </summary>
 	LogContribHttpFound,
-	/// <summary>The contrib instrumentation is present, so the native meter is not added.</summary>
+
+	/// <summary>
+	/// Logs that OpenTelemetry runtime instrumentation is present, so the built-in runtime meter is not added.
+	/// </summary>
 	LogContribRuntimeFound,
-	/// <summary>A present contrib assembly cannot be registered by assembly scanning on Native AOT.</summary>
+
+	/// <summary>
+	/// Warns that an available instrumentation library cannot be registered automatically with Native AOT.
+	/// </summary>
 	WarnContribNotRegisteredOnNativeAot,
+
+	/// <summary>
+	/// Registers available OpenTelemetry instrumentation and resource detectors using reflection.
+	/// </summary>
 	AddContribInstrumentationViaReflection,
+
+	/// <summary>
+	/// Logs that automatic instrumentation assembly scanning was skipped.
+	/// </summary>
 	LogAssemblyScanningSkipped,
-	/// <summary>Registered with EDOT's exception enricher rather than through assembly scanning.</summary>
+
+	/// <summary>
+	/// Adds ASP.NET Core tracing with Elastic exception enrichment.
+	/// </summary>
 	AddAspNetCoreTraceInstrumentation,
-	/// <summary>.NET Framework only.</summary>
+
+	/// <summary>
+	/// Adds ASP.NET tracing on .NET Framework.
+	/// </summary>
 	AddAspNetTraceInstrumentation,
-	/// <summary>.NET Framework only.</summary>
-	ConfigureAspNetHeaderCapture
+
+	/// <summary>
+	/// Configures request and response header capture for ASP.NET on .NET Framework.
+	/// </summary>
+	ConfigureAspNetHeaderCapture,
+
+	/// <summary>
+	/// Configures request and response header capture for ASP.NET Core on modern .NET.
+	/// </summary>
+	ConfigureAspNetCoreHeaderCapture
 }
