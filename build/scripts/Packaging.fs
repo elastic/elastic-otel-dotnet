@@ -215,7 +215,9 @@ let stageInstallationBashScript () =
             .Replace("open-telemetry/opentelemetry-dotnet-instrumentation", "elastic/elastic-otel-dotnet")
             .Replace("/open-telemetry/opentelemetry-dotnet-instrumentation/", "/elastic/elastic-otel-dotnet/")
             .Replace("opentelemetry-dotnet-instrumentation", "elastic-dotnet-instrumentation")
-            .Replace("v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString, "v" + Software.Version.Normalize())
+            // EDOT release tags have no `v` prefix (e.g. 1.8.0), unlike upstream (v1.20.0).
+            .Replace("v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString, Software.Version.Normalize())
+            .Replace("grep -Eq '^v(0|", "grep -Eq '^v?(0|")
             // EDOT releases do not yet use immutable GitHub releases. Do not require
             // consumers to install the GitHub CLI while release verification is unavailable.
             .Replace("SKIP_RELEASE_VERIFICATION:-false", "SKIP_RELEASE_VERIFICATION:-true")
@@ -252,7 +254,10 @@ let stageInstallationPsScript () =
                      ]
                      |> String.concat "\r\n        "
             )
-            .Replace("v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString, "v" + Software.Version.Normalize())
+            // EDOT release tags have no `v` prefix (e.g. 1.8.0), unlike upstream (v1.20.0).
+            .Replace("v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString, Software.Version.Normalize())
+            .Replace("'^v(0|[1-9]", "'^v?(0|[1-9]")
+            .Replace("if ($version -match \"^v\\d+", "if ($version -match \"^v?\\d+")
     let elasticInstall = distroFile installScript
     //ensure we write our new module name
     File.WriteAllText(elasticInstall.FullName.Replace("elastic.DotNet.Auto", "Elastic.OpenTelemetry.DotNet"), contents);
