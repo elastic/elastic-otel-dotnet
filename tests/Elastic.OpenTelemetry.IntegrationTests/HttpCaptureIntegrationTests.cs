@@ -15,7 +15,13 @@ internal static class ConsoleExporterOutput
 	/// <summary>
 	/// Returns the tags of the single exported Server span whose <c>url.path</c> is <paramref name="path"/>.
 	/// </summary>
-	internal static IReadOnlyDictionary<string, string> ServerSpanTags(string stdout, string path)
+	internal static IReadOnlyDictionary<string, string> ServerSpanTags(string stdout, string path) =>
+		ServerSpan(stdout, path).Tags;
+
+	/// <summary>
+	/// Returns the trace ID and tags of the single exported Server span whose <c>url.path</c> is <paramref name="path"/>.
+	/// </summary>
+	internal static (string TraceId, IReadOnlyDictionary<string, string> Tags) ServerSpan(string stdout, string path)
 	{
 		var records = stdout.Split("Activity.TraceId:", StringSplitOptions.RemoveEmptyEntries)
 			.Select(ParseRecord)
@@ -23,16 +29,20 @@ internal static class ConsoleExporterOutput
 			.ToArray();
 
 		Assert.True(records.Length == 1, $"Expected exactly one Server span for '{path}', found {records.Length}.\n{stdout}");
-		return records[0].Tags;
+		return (records[0].TraceId, records[0].Tags);
 	}
 
-	private static (string? Kind, Dictionary<string, string> Tags) ParseRecord(string record)
+	private static (string TraceId, string? Kind, Dictionary<string, string> Tags) ParseRecord(string record)
 	{
+		// Each record starts with the trace ID, the value of the "Activity.TraceId:" line the output was split on.
+		var lines = record.Split('\n');
+		var traceId = lines[0].Trim();
+
 		string? kind = null;
 		var tags = new Dictionary<string, string>(StringComparer.Ordinal);
 		var inTags = false;
 
-		foreach (var rawLine in record.Split('\n'))
+		foreach (var rawLine in lines)
 		{
 			var line = rawLine.TrimEnd('\r');
 
@@ -64,7 +74,7 @@ internal static class ConsoleExporterOutput
 				tags[trimmed[..separator]] = trimmed[(separator + 2)..];
 		}
 
-		return (kind, tags);
+		return (traceId, kind, tags);
 	}
 }
 
@@ -169,7 +179,10 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		runner.AssertExitCodeZero();
 		Assert.Contains("APP_COMPLETE", runner.StandardOutput);
 
-		var tags = ConsoleExporterOutput.ServerSpanTags(runner.StandardOutput, "/headers");
+		var (traceId, tags) = ConsoleExporterOutput.ServerSpan(runner.StandardOutput, "/headers");
+
+		// With the default propagators the contrib instrumentation keeps the hosting Activity, a child of the W3C parent.
+		Assert.Equal(W3CTraceId, traceId);
 		Assert.Equal("[\"request-id\"]", tags["http.request.header.x-request-id"]);
 		Assert.Equal("[\"e1\",\"e2\"]", tags["http.request.header.x-elastic-only"]);
 		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
@@ -212,6 +225,90 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		Assert.Equal("m1,m2", tags["http.request.header.x-shared-multi"]);
 		Assert.Equal("shared-response", tags["http.response.header.x-shared-response"]);
 		Assert.Equal("[\"e1\",\"e2\"]", tags["http.request.header.x-elastic-only"]);
+
+		Assert.NotNull(runner.EdotLogFilePath);
+		new EdotLogAnalyzer(runner.EdotLogFilePath).AssertNoErrors();
+	}
+
+	// The W3C and B3 parents AutoInstr.WebApi.Net10 sends with its /headers request.
+	private const string W3CTraceId = "0af7651916cd43dd8448eb211c80319c";
+	private const string B3TraceId = "463ac35c9f6413ad48485a3953bb6124";
+
+	/// <summary>
+	/// With B3 propagation the contrib instrumentation replaces the hosting Activity with one parented on the B3 context,
+	/// and exports that one (https://github.com/elastic/elastic-otel-dotnet/issues/509). EDOT must capture both
+	/// directions on it, and the upstream auto-instrumentation's own header capture, an enricher EDOT's must chain after,
+	/// must keep working.
+	/// </summary>
+	[Theory(Timeout = 90_000)]
+	[InlineData("net10.0")]
+	[InlineData("net11.0")]
+	public async Task AutoInstr_WebApp_B3Propagation_CapturesBothDirectionsOnTheReplacedActivity(string targetFramework)
+	{
+		AssertFixtureReady();
+
+		var envVars = ProfilerEnvironment.ForCoreCLR(fixture.InstallationDirectory);
+		envVars["OTEL_TRACES_EXPORTER"] = "console";
+		envVars["OTEL_SERVICE_NAME"] = "autoinstr-http-capture-b3";
+		envVars["OTEL_PROPAGATORS"] = "b3multi";
+		envVars["OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_CAPTURE_REQUEST_HEADERS"] = "X-Shared-Single";
+		envVars["OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_CAPTURE_RESPONSE_HEADERS"] = "X-Shared-Response";
+		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id,X-Elastic-Only";
+		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id";
+
+		await using var runner = new TestAppRunner(fixture.WebApps[targetFramework], envVars);
+		await runner.RunToCompletionAsync();
+
+		runner.AssertExitCodeZero();
+		Assert.Contains("APP_COMPLETE", runner.StandardOutput);
+
+		var (traceId, tags) = ConsoleExporterOutput.ServerSpan(runner.StandardOutput, "/headers");
+
+		// Premise: the exported span is contrib's replacement, parented on the B3 context.
+		Assert.Equal(B3TraceId, traceId);
+
+		Assert.Equal("s", tags["http.request.header.x-shared-single"]);
+		Assert.Equal("shared-response", tags["http.response.header.x-shared-response"]);
+
+		Assert.Equal("[\"request-id\"]", tags["http.request.header.x-request-id"]);
+		Assert.Equal("[\"e1\",\"e2\"]", tags["http.request.header.x-elastic-only"]);
+		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
+
+		Assert.NotNull(runner.EdotLogFilePath);
+		new EdotLogAnalyzer(runner.EdotLogFilePath).AssertNoErrors();
+	}
+
+	/// <summary>
+	/// With the new-root setting the contrib instrumentation replaces the hosting Activity of a request that has a parent
+	/// with a new root, and exports that one (https://github.com/elastic/elastic-otel-dotnet/issues/509).
+	/// </summary>
+	[Theory(Timeout = 90_000)]
+	[InlineData("net10.0")]
+	[InlineData("net11.0")]
+	public async Task AutoInstr_WebApp_NewRootSpan_CapturesBothDirectionsOnTheReplacedActivity(string targetFramework)
+	{
+		AssertFixtureReady();
+
+		var envVars = ProfilerEnvironment.ForCoreCLR(fixture.InstallationDirectory);
+		envVars["OTEL_TRACES_EXPORTER"] = "console";
+		envVars["OTEL_SERVICE_NAME"] = "autoinstr-http-capture-new-root";
+		envVars["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN"] = "true";
+		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id";
+		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id";
+
+		await using var runner = new TestAppRunner(fixture.WebApps[targetFramework], envVars);
+		await runner.RunToCompletionAsync();
+
+		runner.AssertExitCodeZero();
+		Assert.Contains("APP_COMPLETE", runner.StandardOutput);
+
+		var (traceId, tags) = ConsoleExporterOutput.ServerSpan(runner.StandardOutput, "/headers");
+
+		// Premise: the exported span is contrib's new root, not a child of the request's W3C parent.
+		Assert.NotEqual(W3CTraceId, traceId);
+
+		Assert.Equal("[\"request-id\"]", tags["http.request.header.x-request-id"]);
+		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
 
 		Assert.NotNull(runner.EdotLogFilePath);
 		new EdotLogAnalyzer(runner.EdotLogFilePath).AssertNoErrors();

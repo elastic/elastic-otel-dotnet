@@ -17,6 +17,11 @@ namespace Elastic.OpenTelemetry.Instrumentation.Http;
 /// <c>AspNetCoreAccessors</c>, so the assembly has no ASP.NET Core reference.
 /// </para>
 /// <para>
+/// When the contrib ASP.NET Core instrumentation replaces the hosting Activity, this observer captures onto the exported
+/// Activity for one direction only. The enrichers installed by <see cref="AspNetCoreHttpCapture"/> cover that case; this
+/// observer is the fallback when they are not installed.
+/// </para>
+/// <para>
 /// The predicate only controls whether hosting produces events. Other subscribers can cause events to be delivered
 /// while EDOT capture is disabled, so <see cref="OnNext"/> checks the current settings and the Activity on every
 /// event. No per-request state is kept: Start and Stop are independent captures.
@@ -82,22 +87,7 @@ internal sealed class AspNetCoreHttpCaptureObserver(HttpServerCaptureSubscriber 
 
 			var headers = isStart ? AspNetCoreAccessors.RequestHeaders(httpContext) : AspNetCoreAccessors.ResponseHeaders(httpContext);
 
-			foreach (var header in capturedHeaders)
-			{
-				// Never overwrite a value another instrumentation already set.
-				if (activity.GetTagItem(header.AttributeKey) is not null)
-					continue;
-
-				if (!headers.TryGetValue(header.Name, out var values) || values.Count == 0)
-					continue;
-
-				// StringValues.ToArray can return the framework's backing array, so copy into an array this span owns.
-				var copiedValues = new string?[values.Count];
-				for (var i = 0; i < values.Count; i++)
-					copiedValues[i] = values[i];
-
-				activity.SetTag(header.AttributeKey, copiedValues);
-			}
+			AspNetCoreHttpCapture.CaptureHeaders(activity, headers, capturedHeaders);
 		}
 		catch (Exception ex)
 		{

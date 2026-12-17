@@ -361,6 +361,14 @@
       "eventName": "HttpServerCaptureConflictingPolicy"
     },
     {
+      "eventId": 240,
+      "eventName": "AspNetCoreHeaderCaptureEnrichersInstalled"
+    },
+    {
+      "eventId": 241,
+      "eventName": "AspNetCoreHeaderCaptureEnricherInstallationFailed"
+    },
+    {
       "eventId": 245,
       "eventName": "AspNetCoreExceptionEnricherConfigurationFailed"
     },

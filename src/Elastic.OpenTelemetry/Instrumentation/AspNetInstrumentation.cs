@@ -3,11 +3,10 @@
 // See the LICENSE file in the project root for more information
 
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
-#if NETFRAMEWORK
+#if NETFRAMEWORK || NET
 using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.DependencyInjection;
 #endif
@@ -21,21 +20,22 @@ namespace Elastic.OpenTelemetry.Instrumentation;
 /// </summary>
 internal static class AspNetInstrumentation
 {
+	private const string AspNetCoreAssemblyName = "OpenTelemetry.Instrumentation.AspNetCore";
+	private const string AspNetCoreOptionsTypeName = "OpenTelemetry.Instrumentation.AspNetCore.AspNetCoreTraceInstrumentationOptions";
+
 	// Registers the contrib ASP.NET Core instrumentation with EDOT's exception enricher, chained after any user enricher.
-	[UnconditionalSuppressMessage("DynamicCode", "IL2026", Justification = "The call to this method is guarded by a RuntimeFeature.IsDynamicCodeSupported` " +
-		"check and therefore this method is safe to call in AoT scenarios.")]
-	[UnconditionalSuppressMessage("DynamicCode", "IL3050", Justification = "The call to this method is guarded by a RuntimeFeature.IsDynamicCodeSupported` " +
-		"check and therefore this method is safe to call in AoT scenarios.")]
-	[UnconditionalSuppressMessage("DynamicallyAccessMembers", "IL2075", Justification = "The call to this method is guarded by a RuntimeFeature.IsDynamicCodeSupported` " +
-		"check and therefore this method is safe to call in AoT scenarios.")]
+	// Does nothing on Native AOT, where the Action<TOptions> type cannot be constructed at run time.
 	internal static void AddAspNetCore(TracerProviderBuilder builder, BuilderState builderState)
 	{
+		if (!InstrumentationFacts.RuntimeSupportsDynamicCode)
+			return;
+
 		var logger = builderState.Components.Logger;
 
 		const string tracerProviderBuilderExtensionsTypeName = "OpenTelemetry.Trace.AspNetCoreInstrumentationTracerProviderBuilderExtensions";
-		const string aspNetCoreTraceInstrumentationOptionsTypeName = "OpenTelemetry.Instrumentation.AspNetCore.AspNetCoreTraceInstrumentationOptions";
+		const string aspNetCoreTraceInstrumentationOptionsTypeName = AspNetCoreOptionsTypeName;
 		const string extensionMethodName = "AddAspNetCoreInstrumentation";
-		const string assemblyName = "OpenTelemetry.Instrumentation.AspNetCore";
+		const string assemblyName = AspNetCoreAssemblyName;
 
 		var builderTypeName = builder.GetType().Name;
 
@@ -150,6 +150,62 @@ internal static class AspNetInstrumentation
 
 		return count;
 	}
+
+#if NET
+	// Registers one configurator for all named contrib ASP.NET Core options, so that header capture also covers an
+	// instrumentation the application registers itself. It neither resolves the options nor registers or activates the
+	// instrumentation: the configurator only runs when the options are resolved, normally by the instrumentation.
+	internal static void ConfigureAspNetCoreHeaderCapture(TracerProviderBuilder builder, BuilderState builderState)
+	{
+		var components = builderState.Components;
+
+		if (!components.ShouldRegisterHttpServerCapture())
+			return;
+
+		var logger = components.Logger;
+
+		try
+		{
+			var optionsType = Type.GetType($"{AspNetCoreOptionsTypeName}, {AspNetCoreAssemblyName}");
+
+			if (optionsType is null)
+			{
+				logger.LogUnableToFindType(AspNetCoreOptionsTypeName, AspNetCoreAssemblyName);
+				return;
+			}
+
+			// Resolved from the type loaded by name, rather than from the options instance at configure time, so that the
+			// trimmer can see which properties are used and keeps their accessors when the app is trimmed.
+			var requestEnricherProperty = optionsType.GetProperty(AspNetCoreHttpCapture.RequestEnricherPropertyName, BindingFlags.Public | BindingFlags.Instance);
+			var responseEnricherProperty = optionsType.GetProperty(AspNetCoreHttpCapture.ResponseEnricherPropertyName, BindingFlags.Public | BindingFlags.Instance);
+
+			// ConfigureAll<TOptions>(IServiceCollection, Action<TOptions>), its only overload. Found by name on the declaring type,
+			// rather than through a delegate's Method, so that the trimmer can analyse MakeGenericMethod.
+			var configureMethod = typeof(OptionsServiceCollectionExtensions)
+				.GetMethod(nameof(OptionsServiceCollectionExtensions.ConfigureAll), BindingFlags.Public | BindingFlags.Static)!
+				.MakeGenericMethod(optionsType);
+
+			Action<object> configureOptions = options => AspNetCoreHttpCapture.InstallEnrichers(
+				options, requestEnricherProperty, responseEnricherProperty, components.HttpServerCapture, logger);
+
+			builder.ConfigureServices(services =>
+			{
+				try
+				{
+					configureMethod.Invoke(null, [services, configureOptions]);
+				}
+				catch (Exception ex)
+				{
+					TryLogError(() => logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex));
+				}
+			});
+		}
+		catch (Exception ex)
+		{
+			TryLogError(() => logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex));
+		}
+	}
+#endif
 
 #if NETFRAMEWORK
 	private const string AspNetAssemblyName = "OpenTelemetry.Instrumentation.AspNet";

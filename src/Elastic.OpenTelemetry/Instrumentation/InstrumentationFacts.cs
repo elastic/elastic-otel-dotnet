@@ -2,6 +2,9 @@
 // Elasticsearch B.V licenses this file to you under the Apache 2.0 License.
 // See the LICENSE file in the project root for more information
 
+#if NET
+using System.Diagnostics.CodeAnalysis;
+#endif
 using Elastic.OpenTelemetry.Configuration;
 
 namespace Elastic.OpenTelemetry.Instrumentation;
@@ -28,9 +31,13 @@ internal readonly record struct InstrumentationFacts(
 #endif
 
 	/// <summary>
-	/// Whether the current runtime supports dynamic code. Unlike <see cref="IsDynamicCodeSupported"/>, this is a
-	/// <c>RuntimeFeature</c> check that the trimmer recognises, so it guards code that is not trim-safe.
+	/// Whether the current runtime supports dynamic code. Unlike <see cref="IsDynamicCodeSupported"/>, the analyzers and
+	/// the AOT compiler recognise this as a guard for code that requires dynamic code. It does not guard code that
+	/// requires unreferenced code, because trimmed applications that are not Native AOT still support dynamic code.
 	/// </summary>
+#if NET
+	[FeatureGuard(typeof(RequiresDynamicCodeAttribute))]
+#endif
 	internal static bool RuntimeSupportsDynamicCode =>
 #if NET
 		System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
