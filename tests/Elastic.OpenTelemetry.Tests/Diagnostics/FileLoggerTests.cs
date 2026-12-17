@@ -372,6 +372,66 @@ public class FileLoggerTests : IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
+	public async Task ProcessExit_WhenDisposeHasQueuedStop_ReturnsWhenWriterCompletes(bool disposeAsync)
+	{
+		var logDirectory = CreateLogDirectoryPath();
+		using var stream = new BlockingFlushStream();
+		var logger = new FileLogger(CreateOptions(logDirectory), TimeSpan.Zero, _ => stream);
+		Exception? processExitException = null;
+		var processExit = new Thread(() =>
+		{
+			try
+			{
+				logger.OnProcessExit(null, EventArgs.Empty);
+			}
+			catch (Exception exception)
+			{
+				processExitException = exception;
+			}
+		})
+		{
+			IsBackground = true
+		};
+
+		try
+		{
+			Assert.True(logger.FileLoggingEnabled);
+
+			stream.BlockWrites();
+			logger.Log(LogLevel.Information, default, "last entry", null, (s, _) => s);
+			await stream.WriteStarted.WaitAsync(TimeSpan.FromSeconds(10));
+
+			// Queue the stop marker while the writer is blocked. An already-dispatched exit callback can still run.
+			await DisposeLoggerAsync(logger, disposeAsync);
+			processExit.Start();
+
+			// Keep the writer blocked until the exit callback is waiting on its flush marker, behind the stop marker.
+			Assert.True(SpinWait.SpinUntil(
+				() => !processExit.IsAlive || (processExit.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0,
+				TimeSpan.FromSeconds(10)));
+			Assert.True(processExit.IsAlive);
+
+			stream.AllowWrites();
+			Assert.True(processExit.Join(TimeSpan.FromMilliseconds(250)),
+				"ProcessExit should return when the writer finishes, without exhausting its 500 ms budget.");
+			Assert.Null(processExitException);
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Contains("last entry", Encoding.UTF8.GetString(stream.ToArray()));
+		}
+		finally
+		{
+			stream.AllowWrites();
+			if (processExit.IsAlive)
+				processExit.Join(TimeSpan.FromSeconds(10));
+			await logger.DisposeAsync();
+			await logger.WritingTask.WaitAsync(TimeSpan.FromSeconds(10));
+			DeleteDirectory(logDirectory);
+		}
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
 	public async Task Dispose_WhenWriteTimesOut_DefersCleanupUntilWritingCompletes(bool disposeAsync)
 	{
 		var logDirectory = CreateLogDirectoryPath();

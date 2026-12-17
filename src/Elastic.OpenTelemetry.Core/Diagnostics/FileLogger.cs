@@ -180,12 +180,13 @@ internal sealed class FileLogger : IDisposable, IAsyncDisposable, ILogger
 		{
 			// Only the writing task touches the stream. A queued marker also waits for an entry already dequeued
 			// by that task, without allowing a stalled write to block the process-exit thread indefinitely.
-			// Continuations run synchronously: the only one is this wait's, and on .NET Framework running it asynchronously
-			// queues it to the thread pool, so a starved pool would hold this thread for the whole time remaining.
+			// Complete synchronously: on .NET Framework, asynchronous continuations would queue to the thread pool,
+			// so a starved pool would hold this thread for the whole time remaining.
 			var completion = new TaskCompletionSource<bool>();
 			_logQueue.Enqueue((null, completion));
 			SignalWritingTask();
-			WaitWhileExiting(completion.Task);
+			// Concurrent disposal can stop the writer before it reaches this flush marker.
+			WaitWhileExiting(Task.WhenAny(completion.Task, WritingTask));
 		}
 		else
 		{
