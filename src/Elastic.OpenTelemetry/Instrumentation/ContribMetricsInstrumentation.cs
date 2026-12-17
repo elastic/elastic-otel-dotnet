@@ -18,80 +18,70 @@ internal static class ContribMetricsInstrumentation
 		new()
 		{
 			Name = "AspNet",
-			AssemblyName = "OpenTelemetry.Instrumentation.AspNet",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.AspNet",
 			InstrumentationMethod = "AddAspNetInstrumentation"
 		},
 
 		new()
 		{
 			Name = "AspNetCore",
-			AssemblyName = "OpenTelemetry.Instrumentation.AspNetCore",
-			FullyQualifiedType = "OpenTelemetry.Metrics.AspNetCoreInstrumentationMeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.AspNetCoreInstrumentationMeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.AspNetCore",
 			InstrumentationMethod = "AddAspNetCoreInstrumentation"
 		},
 
 		new()
 		{
 			Name = "AWS",
-			AssemblyName = "OpenTelemetry.Instrumentation.AWS",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.AWS",
 			InstrumentationMethod = "AddAWSInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Cassandra",
-			AssemblyName = "OpenTelemetry.Instrumentation.Cassandra",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.Cassandra",
 			InstrumentationMethod = "AddCassandraInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Kafka (Producer)",
-			AssemblyName = "OpenTelemetry.Instrumentation.ConfluentKafka",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.ConfluentKafka",
 			InstrumentationMethod = "AddKafkaProducerInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Kafka (Consumer)",
-			AssemblyName = "OpenTelemetry.Instrumentation.ConfluentKafka",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.ConfluentKafka",
 			InstrumentationMethod = "AddKafkaConsumerInstrumentation"
 		},
 
 		new()
 		{
 			Name = "EventCounters",
-			AssemblyName = "OpenTelemetry.Instrumentation.EventCounters",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.EventCounters",
 			InstrumentationMethod = "AddEventCountersInstrumentation"
 		},
 
 		new()
 		{
 			Name = "HTTP",
-			AssemblyName = "OpenTelemetry.Instrumentation.Http",
-			FullyQualifiedType = "OpenTelemetry.Metrics.HttpClientInstrumentationMeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.HttpClientInstrumentationMeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.Http",
 			InstrumentationMethod = "AddHttpClientInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Runtime",
-			AssemblyName = "OpenTelemetry.Instrumentation.Runtime",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.Runtime",
 			InstrumentationMethod = "AddRuntimeInstrumentation"
 		},
 
 		new()
 		{
 			Name = "Process",
-			AssemblyName = "OpenTelemetry.Instrumentation.Process",
-			FullyQualifiedType = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions",
+			TypeName = "OpenTelemetry.Metrics.MeterProviderBuilderExtensions, OpenTelemetry.Instrumentation.Process",
 			InstrumentationMethod = "AddProcessInstrumentation"
 		}
 	];

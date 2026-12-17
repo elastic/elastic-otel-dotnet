@@ -247,6 +247,25 @@ public class InstrumentationPlannerTests
 				}
 	}
 
+	// The trimmer resolves a catalogue type name, and keeps the registration method, only when the name is assembly qualified.
+	[Fact]
+	public void Catalogues_QualifyEachTypeNameWithItsAssembly()
+	{
+		InstrumentationAssemblyInfo[] catalogue =
+		[
+			.. ContribTraceInstrumentation.GetReflectionInstrumentationAssemblies(),
+			.. ContribMetricsInstrumentation.GetMetricsInstrumentationAssembliesInfo(),
+			.. ContribResourceDetectors.GetContribResourceDetectors()
+		];
+
+		Assert.All(catalogue, info =>
+		{
+			Assert.StartsWith("OpenTelemetry.", info.FullyQualifiedType);
+			Assert.StartsWith("OpenTelemetry.", info.AssemblyName);
+			Assert.Equal($"{info.FullyQualifiedType}, {info.AssemblyName}", info.TypeName);
+		});
+	}
+
 	private static void AssertScanningPolicy(InstrumentationStep[] plan, bool dynamicCode, bool skipScanning)
 	{
 		AssertStepPresence(plan, InstrumentationStepKind.AddContribInstrumentationViaReflection, dynamicCode && !skipScanning);

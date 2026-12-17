@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
@@ -24,12 +25,8 @@ internal static class AspNetInstrumentation
 	private const string AspNetCoreOptionsTypeName = "OpenTelemetry.Instrumentation.AspNetCore.AspNetCoreTraceInstrumentationOptions";
 
 	// Registers the contrib ASP.NET Core instrumentation with EDOT's exception enricher, chained after any user enricher.
-	// Does nothing on Native AOT, where the Action<TOptions> type cannot be constructed at run time.
 	internal static void AddAspNetCore(TracerProviderBuilder builder, BuilderState builderState)
 	{
-		if (!InstrumentationFacts.RuntimeSupportsDynamicCode)
-			return;
-
 		var logger = builderState.Components.Logger;
 
 		const string tracerProviderBuilderExtensionsTypeName = "OpenTelemetry.Trace.AspNetCoreInstrumentationTracerProviderBuilderExtensions";
@@ -62,8 +59,7 @@ internal static class AspNetInstrumentation
 
 			Action<object> configureOptions = options => ConfigureExceptionEnricher(options, enrichWithExceptionProperty, logger);
 
-			var methodInfo = tracerProviderBuilderExtensionsType.GetMethod(extensionMethodName, BindingFlags.Static | BindingFlags.Public,
-				Type.DefaultBinder, [typeof(TracerProviderBuilder), typeof(Action<>).MakeGenericType(optionsType)], null);
+			var methodInfo = FindConfigureOverload(tracerProviderBuilderExtensionsType, extensionMethodName, optionsType);
 
 			if (methodInfo is null)
 			{
@@ -80,6 +76,28 @@ internal static class AspNetInstrumentation
 			logger.LogError(new EventId(503, "DynamicInstrumentaionFailed"), ex, "Failed to dynamically enable " +
 				"{InstrumentationName} on {Provider}.", assemblyName, builderTypeName);
 		}
+	}
+
+	// Finds methodName(TracerProviderBuilder, Action<TOptions>) by its parameters rather than by constructing Action<TOptions>,
+	// which Native AOT cannot do. The caller passes an Action<object>, which delegate contravariance accepts for Action<TOptions>.
+	private static MethodInfo? FindConfigureOverload(
+		[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type extensionsType, string methodName, Type optionsType)
+	{
+		foreach (var method in extensionsType.GetMethods(BindingFlags.Static | BindingFlags.Public))
+		{
+			if (method.Name != methodName)
+				continue;
+
+			var parameters = method.GetParameters();
+			if (parameters.Length == 2
+				&& parameters[0].ParameterType == typeof(TracerProviderBuilder)
+				&& parameters[1].ParameterType is { IsGenericType: true } actionType
+				&& actionType.GetGenericTypeDefinition() == typeof(Action<>)
+				&& actionType.GetGenericArguments()[0] == optionsType)
+				return method;
+		}
+
+		return null;
 	}
 
 	// Failure reporting from options callbacks is itself nonthrowing: a failing logger must not fail options resolution.

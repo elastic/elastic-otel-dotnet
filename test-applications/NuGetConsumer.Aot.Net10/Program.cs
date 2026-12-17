@@ -6,7 +6,8 @@
 // HTTP header capture is configured through the ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_*_HEADERS
 // environment variables set by the test. The app registers tracing (which registers EDOT's hosting-event
 // subscriber), creates and writes to an unrelated diagnostic listener, disposes everything and then reports any
-// ASP.NET Core assembly that was loaded.
+// ASP.NET Core assembly that was loaded. The SqlClient contrib instrumentation is referenced but never called, so
+// only EDOT's assembly scanning can register it.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;

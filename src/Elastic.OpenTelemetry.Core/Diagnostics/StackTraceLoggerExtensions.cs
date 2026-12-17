@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information
 
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 #if NETSTANDARD2_1
@@ -14,8 +13,6 @@ namespace Elastic.OpenTelemetry.Core.Diagnostics;
 
 internal static class StackTraceLoggerExtensions
 {
-	[UnconditionalSuppressMessage("AssemblyLoadTrimming", "IL2026: RequiresUnreferencedCode", Justification = "The calls to `LogCallerInfo`" +
-		" are guarded by a RuntimeFeature.IsDynamicCodeSupported` check and therefore this method is safe to call in AoT scenarios")]
 	public static void LogCallerInfo<T>(this ILogger logger, BuilderOptions<T> builderOptions) where T : class
 	{
 		if (!logger.IsEnabled(LogLevel.Debug) || builderOptions.CalleeName is null || builderOptions.SkipLogCallerInfo)

@@ -166,7 +166,7 @@ public class InstrumentationPlanApplierTests
 		var logger = new CapturingLogger();
 		using var components = CreateComponents(logger);
 		var builder = Sdk.CreateTracerProviderBuilder();
-		var missingType = Entry(nameof(ReflectionRegistration.AddTrace)) with { FullyQualifiedType = "Missing.Instrumentation" };
+		var missingType = Entry(nameof(ReflectionRegistration.AddTrace)) with { TypeName = $"Missing.Instrumentation, {typeof(ReflectionRegistration).Assembly.GetName().Name}" };
 		var plan = new[]
 		{
 			new InstrumentationStep(InstrumentationStepKind.AddContribInstrumentationViaReflection, Catalogue:
@@ -262,8 +262,7 @@ public class InstrumentationPlanApplierTests
 	private static InstrumentationAssemblyInfo Entry(string method) => new()
 	{
 		Name = method,
-		AssemblyName = typeof(ReflectionRegistration).Assembly.GetName().Name!,
-		FullyQualifiedType = typeof(ReflectionRegistration).FullName!,
+		TypeName = $"{typeof(ReflectionRegistration).FullName}, {typeof(ReflectionRegistration).Assembly.GetName().Name}",
 		InstrumentationMethod = method
 	};
 
