@@ -9,6 +9,7 @@ toc:
       - file: worker-services.md
       - file: zero-code.md
       - file: zero-code-manual.md
+      - file: zero-code-iis.md
       - file: edot-defaults.md
   - file: configuration.md
   - file: supported-technologies.md
