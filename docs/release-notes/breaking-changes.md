@@ -28,6 +28,18 @@ Breaking changes can impact your Elastic applications, potentially disrupting no
 % ::::
 % TEMPLATE END
 
+## 1.9.0 [edot-dotnet-1.9.0-breaking-changes]
+
+::::{dropdown} Environment resource attributes now override resource detectors
+In the NuGet package, values in `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME` now take precedence over attributes set by resource detectors, such as the host and process detectors. Attributes set in application code still take precedence over both. This matches the OpenTelemetry specification and the zero-code installation.
+
+**Impact**<br> If you relied on a detector value winning over the same attribute in an environment variable, the exported resource attributes change.
+
+**Action**<br> Remove the attribute from `OTEL_RESOURCE_ATTRIBUTES` if you want the detected value, or set the value you want in application code.
+
+View [PR #491](https://github.com/elastic/elastic-otel-dotnet/pull/491).
+::::
+
 ## 1.8.0 [edot-dotnet-1.8.0-breaking-changes]
 
 ::::{dropdown} .NET 8 and .NET 9 targets removed
