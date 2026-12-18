@@ -40,6 +40,20 @@ jobs:
       with:
         skip-cache: 'true'
 
+    # MinVer ignores tags that are not plain semantic versions (for example v1.9.0 or 1.9), so a malformed tag
+    # builds a canary version: NuGet would receive canary packages and the installers would point at a tag that does
+    # not exist. Stop before anything is built or published.
+    - name: Check the release tag is the build version
+      if: github.event_name == 'release'
+      env:
+        RELEASE_TAG: ${{ github.ref_name }}
+        BUILD_VERSION: ${{ steps.bootstrap.outputs.agent-version }}
+      run: |
+        if [ "$RELEASE_TAG" != "$BUILD_VERSION" ]; then
+          echo "::error::Release tag '$RELEASE_TAG' does not match the build version '$BUILD_VERSION'. Tag releases as MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-PRERELEASE with no 'v' prefix, for example 1.9.0."
+          exit 1
+        fi
+
     - run: ./build.sh release
       name: Release
 
