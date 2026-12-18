@@ -1,5 +1,5 @@
-name: Validate packed HTTP capture artifacts
-description: Run the HTTP capture tests against the release packages and redistributables.
+name: Validate packed release artifacts
+description: Run the HTTP capture and installer script tests against the release packages and redistributables.
 
 runs:
   using: composite
@@ -28,5 +28,5 @@ runs:
           -c Release --no-build --no-restore --filter "FullyQualifiedName~NuGetConsumerAotTests" \
           '-bl:{}' --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true
         dotnet test tests/Elastic.OpenTelemetry.BuildVerification.Tests/Elastic.OpenTelemetry.BuildVerification.Tests.csproj \
-          -c Release --no-build --no-restore --filter "FullyQualifiedName~HttpCapturePackagingTests" \
+          -c Release --no-build --no-restore --filter "FullyQualifiedName~HttpCapturePackagingTests|FullyQualifiedName~InstallerScriptTests" \
           '-bl:{}' --logger "console;verbosity=normal" -- RunConfiguration.TreatNoTestsAsError=true

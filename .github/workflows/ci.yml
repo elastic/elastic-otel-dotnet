@@ -97,6 +97,10 @@ jobs:
         run: build.bat redistribute
         shell: cmd
 
+      - name: Installer version checks
+        run: .\tests\Elastic.OpenTelemetry.BuildVerification.Tests\InstallerVersionTests.ps1
+        shell: powershell
+
       - name: Integration Tests
         run: build.bat test --test-suite=integration --skip-build --skip-restore
         shell: cmd
