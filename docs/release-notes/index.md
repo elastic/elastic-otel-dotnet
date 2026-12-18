@@ -27,6 +27,26 @@ To check for security updates, go to [Security announcements for the Elastic sta
 % ### Fixes [edot-dotnet-X.X.X-fixes]
 % *
 
+## 1.9.0 [edot-dotnet-1.9.0-release-notes]
+
+### Features and enhancements [edot-dotnet-1.9.0-features-enhancements]
+
+- Update to latest upstream packages (SDK 1.22.0 and instrumentation 1.21.0). [#522](https://github.com/elastic/elastic-otel-dotnet/pull/522)
+- Add opt-in HTTP server header capture for ASP.NET Core (.NET 10 or later) and ASP.NET. No headers are captured by default, and captured values aren't redacted. [480](https://github.com/elastic/elastic-otel-dotnet/pull/480)
+- Log a warning when the application runs on an end-of-life runtime. [505](https://github.com/elastic/elastic-otel-dotnet/pull/505)
+
+### Fixes [edot-dotnet-1.9.0-fixes]
+
+- Make registration validation and diagnostics consistent. Repeated registration calls on the same service collection no longer duplicate exporters or instrumentation, and `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME` now override resource detector values. Refer to [breaking changes](/release-notes/breaking-changes.md#edot-dotnet-1.9.0-breaking-changes). [481](https://github.com/elastic/elastic-otel-dotnet/pull/481)
+- Prevent host shutdown from disposing shared EDOT components. [493](https://github.com/elastic/elastic-otel-dotnet/pull/493)
+- Respect the configured metrics temporality in the auto-instrumentation plugin. The delta default now applies only when no preference is configured. [499](https://github.com/elastic/elastic-otel-dotnet/pull/499)
+- Flush the file logger when the process exits. [500](https://github.com/elastic/elastic-otel-dotnet/pull/500)
+- Preserve NuGet signal configuration and respect zero-code instrumentation settings. In zero-code installations, the `Elastic.Transport` activity source now follows the upstream instrumentation configuration. [506](https://github.com/elastic/elastic-otel-dotnet/pull/506)
+- Apply same temporality parsing as the SDK. [511](https://github.com/elastic/elastic-otel-dotnet/pull/511)
+- Ensure process exit shutdown diagnostic logs are written. [512](https://github.com/elastic/elastic-otel-dotnet/pull/512)
+- Register referenced contrib instrumentation in trimmed applications, and register the ASP.NET Core exception enricher on Native AOT. Native AOT applications that deploy the contrib HTTP or Runtime instrumentation assemblies now log a warning, because those packages must be registered manually. [515](https://github.com/elastic/elastic-otel-dotnet/pull/515)
+- Fix the zero-code installer scripts, which downloaded from a release tag that doesn't exist, and the Windows `Update-OpenTelemetryCore` version detection. Refer to the [known issue](/release-notes/known-issues.md#edot-dotnet-1.6.0-known-issues) for earlier versions. [520](https://github.com/elastic/elastic-otel-dotnet/pull/520)
+
 ## 1.8.0 [edot-dotnet-1.8.0-release-notes]
 
 ### Features and enhancements [edot-dotnet-1.8.0-features-enhancements]
