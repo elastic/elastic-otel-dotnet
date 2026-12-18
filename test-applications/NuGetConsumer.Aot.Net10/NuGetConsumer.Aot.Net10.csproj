@@ -32,7 +32,7 @@
 
   <ItemGroup>
     <!-- Referenced but never called: only EDOT's assembly scanning registers it. -->
-    <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" Version="1.22.0" />
   </ItemGroup>
 
 </Project>

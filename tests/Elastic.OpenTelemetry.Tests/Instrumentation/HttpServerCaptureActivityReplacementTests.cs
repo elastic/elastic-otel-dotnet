@@ -34,7 +34,7 @@ public sealed class GlobalPropagatorCollection;
 [Collection(nameof(GlobalPropagatorCollection))]
 public class HttpServerCaptureActivityReplacementTests
 {
-	// Custom properties contrib's HttpInListener sets on the Activity it creates (OpenTelemetry.Instrumentation.AspNetCore 1.21.0).
+	// Custom properties contrib's HttpInListener sets on the Activity it creates (OpenTelemetry.Instrumentation.AspNetCore 1.22.0).
 	private const string CreatedByInstrumentationProperty = "OpenTelemetry.AspNetCore.CreatedByInstrumentation";
 	private const string FrameworkActivityProperty = "OpenTelemetry.AspNetCore.FrameworkActivity";
 

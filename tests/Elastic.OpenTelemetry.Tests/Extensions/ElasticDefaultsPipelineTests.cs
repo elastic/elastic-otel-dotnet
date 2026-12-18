@@ -19,15 +19,9 @@ using Xunit.Abstractions;
 namespace Elastic.OpenTelemetry.Tests.Extensions;
 
 /// <summary>
-/// Registration-level tests for the order in which EDOT defaults are applied to the OpenTelemetry SDK builders:
-/// resource defaults, then OTLP exporter options, then signal-specific defaults, then the user callback and,
-/// last, the OTLP exporter.
+/// Tests the order in which EDOT defaults, the user callback and the OTLP exporter are applied, through every public
+/// entry path. <see cref="OtlpCapture"/> stands in for the OTLP endpoint, so no sockets are opened.
 /// </summary>
-/// <remarks>
-/// Every public entry path is exercised through the same assertions. Nothing here matches on diagnostic log
-/// text (other than the two tests that pin a warning) and nothing opens a socket: <see cref="OtlpCapture"/>
-/// stands in for the OTLP endpoint through <see cref="OtlpExporterOptions.HttpClientFactory"/>.
-/// </remarks>
 [Collection("CompositeLoggerSingleton")]
 public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 {
@@ -37,34 +31,16 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 
 	private readonly ITestOutputHelper _output = output;
 
-	/// <summary>The public entry paths through which a consumer can apply EDOT defaults.</summary>
 	public enum Entry
 	{
-		/// <summary><c>Sdk.CreateTracerProviderBuilder().WithElasticDefaults(...)</c></summary>
 		TracerProviderBuilder,
-
-		/// <summary><c>Sdk.CreateMeterProviderBuilder().WithElasticDefaults(...)</c></summary>
 		MeterProviderBuilder,
-
-		/// <summary><c>services.AddOpenTelemetry().WithLogging(l => l.WithElasticDefaults(...))</c></summary>
 		LoggerProviderBuilder,
-
-		/// <summary><c>services.AddOpenTelemetry().WithElasticDefaults(...)</c></summary>
 		OpenTelemetryBuilderWithElasticDefaults,
-
-		/// <summary><c>services.AddOpenTelemetry().WithElasticTracing(...)</c></summary>
 		OpenTelemetryBuilderWithElasticTracing,
-
-		/// <summary><c>services.AddOpenTelemetry().WithElasticMetrics(...)</c></summary>
 		OpenTelemetryBuilderWithElasticMetrics,
-
-		/// <summary><c>services.AddOpenTelemetry().WithElasticLogging(...)</c></summary>
 		OpenTelemetryBuilderWithElasticLogging,
-
-		/// <summary><c>services.AddElasticOpenTelemetry(...)</c></summary>
 		ServiceCollection,
-
-		/// <summary><c>hostApplicationBuilder.AddElasticOpenTelemetry(...)</c></summary>
 		HostApplicationBuilder
 	}
 
@@ -73,10 +49,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	/// <summary><c>WithElasticLogging</c> has no overload that accepts configuration, so it cannot opt out of the exporter.</summary>
 	public static TheoryData<Entry> EntriesAcceptingOptions =>
 		ToTheoryData(Enum.GetValues<Entry>().Where(e => e is not Entry.OpenTelemetryBuilderWithElasticLogging));
-
-	// ---------------------------------------------------------------------------------------------------------
-	// Defaults: what every entry path must register.
-	// ---------------------------------------------------------------------------------------------------------
 
 	[Theory]
 	[MemberData(nameof(AllEntries))]
@@ -107,10 +79,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		}
 	}
 
-	/// <summary>
-	/// Defect 2: the Elastic OTLP user agent was only configured by <c>AddElasticOpenTelemetry</c> and by the
-	/// standalone provider builders. The <see cref="IOpenTelemetryBuilder"/> paths assumed a caller had done it.
-	/// </summary>
 	[Theory]
 	[MemberData(nameof(AllEntries))]
 	public void EveryEntryPath_ConfiguresTheElasticOtlpUserAgent(Entry entry)
@@ -140,14 +108,8 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 			Assert.True(Options<OpenTelemetryLoggerOptions>(built).IncludeFormattedMessage);
 	}
 
-	// ---------------------------------------------------------------------------------------------------------
-	// Idempotency: "already applied here?"
-	// ---------------------------------------------------------------------------------------------------------
-
 	/// <summary>
-	/// Defect 1: idempotency was keyed on the builder instance, but the hosting paths get a fresh builder on
-	/// every call, so applying the defaults twice to one <see cref="IServiceCollection"/> added two exporters.
-	/// For the standalone builders "twice" means twice on the same builder instance.
+	/// Applying the defaults twice adds one exporter. For the standalone builders, "twice" means the same builder instance.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(AllEntries))]
@@ -162,7 +124,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Equal(logs ? 1 : 0, built.LogExporters);
 	}
 
-	/// <summary>Defect 1, as seen on the wire: one span must produce one export request.</summary>
 	[Fact]
 	public void AddElasticOpenTelemetry_CalledTwice_ExportsEachSpanOnce_WithTheElasticUserAgent()
 	{
@@ -189,7 +150,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.StartsWith(ElasticUserAgentPrefix, request.UserAgent);
 	}
 
-	/// <summary>Defect 2, as seen on the wire.</summary>
 	[Fact]
 	public void WithElasticDefaults_OnOpenTelemetryBuilder_ExportsWithTheElasticUserAgent()
 	{
@@ -240,10 +200,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Equal((1, 1, 1), (second.TraceExporters, second.MetricExporters, second.LogExporters));
 	}
 
-	/// <summary>
-	/// A repeated call must not lose the consumer's configuration: the callback of the second call still runs,
-	/// but the EDOT defaults and the exporter are not registered again.
-	/// </summary>
+	/// <summary>The callback of a repeated call still runs, but the EDOT defaults and the exporter are not registered again.</summary>
 	[Fact]
 	public void AddElasticOpenTelemetry_SecondCallWithCallback_StillInvokesTheCallback_AndAddsNoSecondExporter()
 	{
@@ -260,9 +217,8 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	}
 
 	/// <summary>
-	/// A second call with different options on one <see cref="IServiceCollection"/> does not replace the
-	/// components (and so the options) which the first call registered. Here the first call wins, and the
-	/// second call logs one warning, however many signals it configures.
+	/// A second call with different options does not replace what the first call registered: the first call wins and the
+	/// second logs one warning, however many signals it configures.
 	/// </summary>
 	[Fact]
 	public void AddElasticOpenTelemetry_SecondCallWithDifferentOptions_KeepsTheFirstCallsOptions_AndLogsOneWarning()
@@ -279,7 +235,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Single(logger.Messages, m => m.Contains(OptionsDifferWarning, StringComparison.Ordinal));
 	}
 
-	/// <summary>The warning is only for a call which asks for something other than what is in use.</summary>
 	[Fact]
 	public void AddElasticOpenTelemetry_SecondCallWithEqualOptions_LogsNoOptionsWarning()
 	{
@@ -325,44 +280,21 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Single(logger.Messages, m => m.Contains(OptionsDifferWarning, StringComparison.Ordinal));
 	}
 
-	// ---------------------------------------------------------------------------------------------------------
-	// Repeated calls: every callback runs, on every path.
-	// ---------------------------------------------------------------------------------------------------------
-
-	/// <summary>The paths on which a consumer can pass a callback, and call again.</summary>
 	public enum RepeatedCallEntry
 	{
-		/// <summary>The same <c>TracerProviderBuilder</c> instance is configured twice.</summary>
 		SameTracerProviderBuilder,
-
-		/// <summary>The same <c>IOpenTelemetryBuilder</c> instance is configured twice.</summary>
 		SameOpenTelemetryBuilder,
-
-		/// <summary><c>AddElasticOpenTelemetry</c> on one <c>IServiceCollection</c>, twice.</summary>
 		ServiceCollection,
-
-		/// <summary><c>AddElasticOpenTelemetry</c> on one <c>IHostApplicationBuilder</c>, twice.</summary>
 		HostApplicationBuilder,
-
-		/// <summary><c>AddOpenTelemetry().WithElasticDefaults</c>, twice.</summary>
 		OpenTelemetryBuilderWithElasticDefaults,
-
-		/// <summary><c>AddOpenTelemetry().WithElasticTracing</c>, twice.</summary>
 		OpenTelemetryBuilderWithElasticTracing,
-
-		/// <summary><c>AddOpenTelemetry().WithElasticMetrics</c>, twice.</summary>
 		OpenTelemetryBuilderWithElasticMetrics,
-
-		/// <summary><c>AddOpenTelemetry().WithElasticLogging</c>, twice.</summary>
 		OpenTelemetryBuilderWithElasticLogging
 	}
 
 	public static TheoryData<RepeatedCallEntry> AllRepeatedCallEntries => ToRepeatedCallTheoryData(Enum.GetValues<RepeatedCallEntry>());
 
-	/// <summary>
-	/// Each call's callback runs, in call order, and the second call adds no second OTLP exporter. On `main` the
-	/// callback of a second call on the same builder instance was dropped.
-	/// </summary>
+	/// <summary>Each call's callback runs, in call order, and the second call adds no second OTLP exporter.</summary>
 	[Theory]
 	[MemberData(nameof(AllRepeatedCallEntries))]
 	public void RepeatedCall_RunsEveryCallback_AndAddsOneOtlpExporterPerSignal(RepeatedCallEntry entry)
@@ -440,10 +372,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		}
 	}
 
-	/// <summary>
-	/// The callback of a repeated call registers after EDOT's exporter, which the first call added. That is
-	/// what the XML remarks of the public overloads document.
-	/// </summary>
+	/// <summary>The callback of a repeated call registers after the exporter which the first call added.</summary>
 	[Theory]
 	[InlineData(RepeatedCallEntry.SameTracerProviderBuilder)]
 	[InlineData(RepeatedCallEntry.ServiceCollection)]
@@ -503,7 +432,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Equal(["first-callback", "otlp-exporter", "second-callback"], sequence);
 	}
 
-	/// <summary>Pins the per-builder duplicate-call detection and its warning. The callback of the second call still runs.</summary>
 	[Fact]
 	public void SameTracerProviderBuilder_ConfiguredTwice_LogsTheDuplicateCallWarning_AndRunsTheSecondCallback()
 	{
@@ -516,7 +444,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 			.WithElasticDefaults(options, _ => secondCallbackInvoked = true)
 			.Build();
 
-		// On main, the second call on an already configured builder instance was ignored entirely, including its callback.
 		Assert.True(secondCallbackInvoked);
 
 		var messages = logger.Messages.ToArray();
@@ -524,7 +451,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Contains(messages, m => m.Contains("has been called 2 times on the same", StringComparison.Ordinal));
 	}
 
-	/// <summary>Pins the existing per-builder duplicate-call detection for the composite builder.</summary>
 	[Fact]
 	public void SameOpenTelemetryBuilder_ConfiguredTwice_LogsTheDuplicateCallWarning()
 	{
@@ -542,10 +468,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Contains(messages, m => m.Contains("has been called 2 times on the same", StringComparison.Ordinal));
 	}
 
-	// ---------------------------------------------------------------------------------------------------------
-	// Ordering: EDOT defaults, then the user callback, then the OTLP exporter (PR #325).
-	// ---------------------------------------------------------------------------------------------------------
-
 	private static readonly string[] ExpectedSequence = ["user-callback", "otlp-exporter", "after-return"];
 
 	public enum TracingCallbackEntry
@@ -557,10 +479,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		HostApplicationBuilder
 	}
 
-	/// <summary>
-	/// The exporter is configured with a simple (synchronous) export processor, so the order in which the
-	/// processors observe the end of a span is exactly the order in which they were registered.
-	/// </summary>
+	/// <summary>The processors and the exporter observe a span in the order they were registered; see <see cref="RecordingProcessor{T}"/>.</summary>
 	[Theory]
 	[InlineData(TracingCallbackEntry.TracerProviderBuilder)]
 	[InlineData(TracingCallbackEntry.OpenTelemetryBuilderWithElasticDefaults)]
@@ -572,8 +491,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		var sourceName = NewName();
 		using var source = new ActivitySource(sourceName);
 
-		// The EDOT defaults also observe other sources, such as `System.Net.Http`, so anything which did not come
-		// from the source created by this test is ignored. That keeps the test independent of tests running in parallel.
+		// Ignore spans from other sources, such as `System.Net.Http`, so parallel tests do not interfere.
 		var sequence = new List<string>();
 		var otlp = new OtlpCapture
 		{
@@ -676,9 +594,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Equal(ExpectedSequence, sequence);
 	}
 
-	/// <summary>
-	/// The user callback runs after the EDOT defaults, so where both set the same thing the consumer wins.
-	/// </summary>
+	/// <summary>The user callback runs after the EDOT defaults, so where both set the same thing the consumer wins.</summary>
 	[Fact]
 	public void UserCallbackRuns_AfterTheSignalDefaults_SoTheConsumerWins()
 	{
@@ -714,10 +630,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 			meterServices!.GetRequiredService<IOptionsMonitor<MetricReaderOptions>>().CurrentValue.TemporalityPreference);
 		Assert.False(Options<OpenTelemetryLoggerOptions>(logging).IncludeScopes);
 	}
-
-	// ---------------------------------------------------------------------------------------------------------
-	// Disabled signals.
-	// ---------------------------------------------------------------------------------------------------------
 
 	[Theory]
 	[InlineData("OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED=false", false)]
@@ -764,8 +676,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Null(built.MeterProvider);
 	}
 
-	// Pins the assumption in `SignalBuilder.ApplySignalDefaults`: the upstream `ConfigureServices` invokes its callback
-	// synchronously, so the pipeline can find the `IServiceCollection` and detect repeated registrations.
+	// `SignalBuilder.ApplySignalDefaults` relies on the upstream `ConfigureServices` invoking its callback synchronously.
 	[Theory]
 	[InlineData("Traces")]
 	[InlineData("Metrics")]
@@ -833,9 +744,8 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	}
 
 	/// <summary>
-	/// Pins what <c>AddElasticOpenTelemetry</c> has always done: the OTLP exporter options are registered ahead of
-	/// the <c>Signals.None</c> early return, so a consumer who adds their own OTLP exporter still sends the
-	/// Elastic user agent.
+	/// The OTLP exporter options are registered even when no signals are enabled, so a consumer's own OTLP exporter
+	/// still sends the Elastic user agent.
 	/// </summary>
 	[Fact]
 	public void SignalsNone_ViaAddElasticOpenTelemetry_StillConfiguresTheElasticOtlpUserAgent()
@@ -850,11 +760,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		Assert.Equal(0, built.Otlp.ExportersBuilt);
 		Assert.StartsWith(ElasticUserAgentPrefix, Options<OtlpExporterOptions>(built).UserAgentProductIdentifier);
 	}
-
-	// ---------------------------------------------------------------------------------------------------------
-	// Resource precedence, lowest to highest: detectors, then OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME,
-	// then application code.
-	// ---------------------------------------------------------------------------------------------------------
 
 	public enum ResourceEntry
 	{
@@ -878,11 +783,8 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	}
 
 	/// <summary>
-	/// <c>host.name</c> is supplied by the host detector and by the environment, so the environment wins.
-	/// <c>process.runtime.name</c> is supplied by the process runtime detector, the environment and application code, so
-	/// application code wins. <c>service.name</c> comes from <c>OTEL_SERVICE_NAME</c> because application code did not set it.
-	/// The SDK's environment detectors read the <see cref="IConfiguration"/> in the provider's services, which avoids
-	/// mutating the environment of the test process. On `main` the NuGet path had the detectors above the environment.
+	/// Precedence is detectors, then environment, then application code. The environment detectors read the
+	/// <see cref="IConfiguration"/> in the provider's services, which avoids mutating the test process's environment.
 	/// </summary>
 	[Theory]
 	[MemberData(nameof(AllResourceEntries))]
@@ -929,11 +831,8 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	}
 
 	/// <summary>
-	/// The profiler install already used this order. The upstream auto-instrumentation builds the resource in
-	/// <c>ResourceConfigurator.CreateResourceBuilder</c> (v1.20.0, the version EDOT builds against): the enabled detectors, then
-	/// the environment variable detector, then its own attributes, and only then it invokes the plugins. This reproduces that
-	/// order and hands the builder to the same call as <c>AutoInstrumentationPlugin.ConfigureResource</c> makes, so
-	/// it covers EDOT's part: nothing it adds may lift the detectors above the environment.
+	/// Reproduces the order in which the upstream auto-instrumentation builds the resource (detectors, then environment, then
+	/// plugins) and checks that what <c>AutoInstrumentationPlugin.ConfigureResource</c> adds does not lift the detectors above the environment.
 	/// </summary>
 	[Fact]
 	public void ProfilerInstallPath_ResourceOrder_KeepsTheEnvironmentAboveTheDetectors()
@@ -1024,10 +923,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		public Resource Detect() => new([new KeyValuePair<string, object>(key, value)]);
 	}
 
-	// ---------------------------------------------------------------------------------------------------------
-	// Harness.
-	// ---------------------------------------------------------------------------------------------------------
-
 	private static string NewName() => "edot-pipeline-" + Guid.NewGuid().ToString("N");
 
 	private static TheoryData<Entry> ToTheoryData(IEnumerable<Entry> entries)
@@ -1072,7 +967,6 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 	private static object? ResourceAttribute(BaseProvider provider, string key) =>
 		provider.GetResource().Attributes.Where(a => a.Key == key).Select(a => a.Value).SingleOrDefault();
 
-	/// <summary>Applies the EDOT defaults through <paramref name="entry"/> the requested number of times and builds the provider(s).</summary>
 	private static Built Build(Entry entry, bool skipOtlpExporter = false, int times = 1)
 	{
 		var options = new ElasticOpenTelemetryOptions { SkipOtlpExporter = skipOtlpExporter };
@@ -1113,8 +1007,7 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 				}
 
 			case Entry.LoggerProviderBuilder:
-				// There is no public way to create a standalone `LoggerProviderBuilder`, so consumers reach this
-				// overload through `WithLogging`. The EDOT extension is not told about the `IServiceCollection`.
+				// There is no public way to create a standalone `LoggerProviderBuilder`; it is reached through `WithLogging`.
 				return BuildHosted(s => s.AddOpenTelemetry().WithLogging(l =>
 				{
 					for (var i = 0; i < times; i++)
@@ -1169,11 +1062,8 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		return Resolve(otlp, serviceProvider, serviceProvider, services);
 	}
 
-	/// <summary>
-	/// Resolves each provider in turn. The OTLP exporters are created when their provider is, which attributes
-	/// each exporter to its signal. A host creates the logger provider while it is being built, so the log
-	/// exporters are whatever the trace and metric providers do not account for.
-	/// </summary>
+	// Exporters are created with their provider, which attributes each to its signal. A host builds the logger
+	// provider itself, so the log exporters are whatever the trace and metric providers do not account for.
 	private static Built Resolve(OtlpCapture otlp, IServiceProvider services, IDisposable owner, IServiceCollection registered)
 	{
 		var built = new Built(otlp, services, owner, registered);
@@ -1215,18 +1105,26 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		public void Dispose() => owner.Dispose();
 	}
 
-	/// <summary>Captures the <see cref="IServiceProvider"/> of a standalone provider builder.</summary>
 	private sealed class ServiceProviderProbe(IServiceProvider serviceProvider)
 	{
 		public IServiceProvider ServiceProvider { get; } = serviceProvider;
 	}
 
+	/// <summary>
+	/// A simple OTLP export processor queues the span and sends the request from its own thread. Delaying the recording
+	/// gives that thread time to send the request, so an exporter registered earlier is recorded first.
+	/// </summary>
 	private sealed class RecordingProcessor<T>(string name, List<string> sequence, Func<T, bool> isProbe) : BaseProcessor<T> where T : class
 	{
+		private static readonly TimeSpan ExporterThreadSettleTime = TimeSpan.FromMilliseconds(500);
+
 		public override void OnEnd(T data)
 		{
-			if (isProbe(data))
-				sequence.Add(name);
+			if (!isProbe(data))
+				return;
+
+			Thread.Sleep(ExporterThreadSettleTime);
+			sequence.Add(name);
 		}
 	}
 
@@ -1239,16 +1137,10 @@ public class ElasticDefaultsPipelineTests(ITestOutputHelper output)
 		private readonly ConcurrentQueue<(string Path, string UserAgent, string Body)> _requests = new();
 		private int _exportersBuilt;
 
-		/// <summary>Invoked with the path and the body of each export request.</summary>
 		public Action<string, string>? OnRequest { get; init; }
 
 		public int ExportersBuilt => Volatile.Read(ref _exportersBuilt);
 
-		/// <summary>
-		/// The export requests for a signal which carry <paramref name="containing"/>, such as the name of the
-		/// <see cref="ActivitySource"/> created by the test. Names are strings in the OTLP payload, so they can be found
-		/// without decoding it.
-		/// </summary>
 		public (string Path, string UserAgent, string Body)[] RequestsTo(string path, string containing) =>
 			[.. _requests.Where(r => r.Path.EndsWith(path, StringComparison.Ordinal) && r.Body.Contains(containing, StringComparison.Ordinal))];
 
