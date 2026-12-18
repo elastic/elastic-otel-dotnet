@@ -158,7 +158,7 @@ public class InstallerScriptTests(ITestOutputHelper output)
 	[InlineData("OpenTelemetry.DotNet.Auto.psm1", "727513b22f7d9b153239678f773761c1d485dd33fea46d7ad862c99680c2b165")]
 	public void UpstreamInstallerScript_IsUnchangedSinceLastReview(string script, string reviewedHash)
 	{
-		const string lastReviewedVersion = "1.20.0";
+		const string lastReviewedVersion = "1.21.0";
 		var upstreamVersion = XDocument.Load(Path.Combine(DotNetHelper.SolutionRoot, "Directory.Packages.props"))
 			.Descendants("PackageVersion")
 			.Single(e => (string?)e.Attribute("Include") == "OpenTelemetry.AutoInstrumentation")
