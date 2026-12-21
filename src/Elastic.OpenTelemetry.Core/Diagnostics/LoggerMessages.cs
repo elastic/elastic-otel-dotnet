@@ -68,6 +68,14 @@ internal static partial class LoggerMessages
 		Message = "Failed to log loaded assembly.")]
 	internal static partial void LogAssemblyIntrospectionFailed(this ILogger logger, Exception ex);
 
+	[LoggerMessage(EventId = 14, EventName = "EndOfLifeRuntime", Level = LogLevel.Warning, Message = "The runtime '{Runtime}' is {Reason}. It is past end of life and not supported by " +
+		"EDOT .NET. Upgrade to .NET {MinimumDotNet} or later, or .NET Framework 4.6.2 or later.")]
+	internal static partial void LogEndOfLifeRuntime(this ILogger logger, string runtime, string reason, int minimumDotNet);
+
+	[LoggerMessage(EventId = 15, EventName = "EndOfLifeRuntimeApproximate", Level = LogLevel.Warning, Message = "The runtime '{Runtime}' appears to be unsupported based on its build number. " +
+		"Ensure that you are running .NET Framework 4.6.2 or newer.")]
+	internal static partial void LogEndOfLifeRuntimeApproximate(this ILogger logger, string runtime);
+
 
 
 	[LoggerMessage(EventId = 20, EventName = "ConfiguredSignalProvider", Level = LogLevel.Debug, Message = "Configured EDOT defaults for {Signal} via the {ProviderBuilderType} (instance:{BuilderInstanceId}).")]
@@ -226,6 +234,15 @@ internal static partial class LoggerMessages
 	internal static partial void LogHttpServerCaptureConflictingPolicy(this ILogger logger, Guid instanceId, string requestHeaders, string responseHeaders,
 		Guid otherInstanceId, string otherRequestHeaders, string otherResponseHeaders);
 
+	[LoggerMessage(EventId = 240, EventName = "AspNetCoreHeaderCaptureEnrichersInstalled", Level = LogLevel.Debug, Message = "Installed ASP.NET Core header " +
+		"capture enrichers. Chained an existing request enricher: {ChainedRequestEnricher}. Chained an existing response enricher: {ChainedResponseEnricher}.")]
+	internal static partial void LogAspNetCoreHeaderCaptureEnrichersInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
+
+	[LoggerMessage(EventId = 241, EventName = "AspNetCoreHeaderCaptureEnricherInstallationFailed", Level = LogLevel.Warning, Message = "Failed to install the " +
+		"ASP.NET Core header capture enrichers. Headers are still captured from the hosting events, but one direction can be missing when the ASP.NET Core " +
+		"instrumentation replaces the hosting span, for example for a new root span or a non-W3C propagator.")]
+	internal static partial void LogAspNetCoreHeaderCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
+
 	[LoggerMessage(EventId = 245, EventName = "AspNetCoreExceptionEnricherConfigurationFailed", Level = LogLevel.Error,
 		Message = "Failed to configure the ASP.NET Core exception enricher.")]
 	internal static partial void LogAspNetCoreExceptionEnricherConfigurationFailed(this ILogger logger, Exception exception);
@@ -249,6 +266,8 @@ internal static partial class LoggerMessages
 	public static void LogDistroPreamble(this ILogger logger, SdkActivationMethod activationMethod, ElasticOpenTelemetryComponents components)
 	{
 		// This occurs once per initialisation, so we don't use `LoggerMessage`s.
+
+		EndOfLifeRuntime.LogWarningIfEndOfLife(logger);
 
 		if (!logger.IsEnabled(LogLevel.Information))
 			return;

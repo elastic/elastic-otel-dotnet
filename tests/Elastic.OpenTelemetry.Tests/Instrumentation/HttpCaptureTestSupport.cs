@@ -100,11 +100,27 @@ internal sealed class CaptureTestHost : IAsyncDisposable
 	internal SynchronizedActivityCollection Exported { get; }
 	internal ElasticOpenTelemetryComponents Components { get; }
 
+	/// <param name="httpServer">The EDOT header-capture options.</param>
+	/// <param name="logger">Receives the EDOT logs.</param>
+	/// <param name="configureApp">Maps the endpoints.</param>
+	/// <param name="configureTracing">Further tracing configuration, applied after the in-memory exporter.</param>
+	/// <param name="configureServices">Service registrations made before EDOT's.</param>
+	/// <param name="configuration">Host configuration values, such as contrib's experimental settings.</param>
+	/// <param name="skipInstrumentationAssemblyScanning">Passed to the EDOT options.</param>
+	/// <param name="buildTracerProviderBeforeStart">
+	/// Builds the tracer provider, and so subscribes the contrib ASP.NET Core instrumentation, before the host creates
+	/// its "Microsoft.AspNetCore" listener. The listener then calls EDOT's observer before contrib's. By default the
+	/// provider is built while the host starts, after the listener exists, and contrib's observer is called first.
+	/// </param>
 	internal static async Task<CaptureTestHost> StartAsync(
 		HttpServerOptions httpServer,
 		ILogger logger,
 		Action<WebApplication> configureApp,
-		Action<TracerProviderBuilder>? configureTracing = null)
+		Action<TracerProviderBuilder>? configureTracing = null,
+		Action<IServiceCollection>? configureServices = null,
+		IReadOnlyDictionary<string, string?>? configuration = null,
+		bool? skipInstrumentationAssemblyScanning = null,
+		bool buildTracerProviderBeforeStart = false)
 	{
 		var exported = new SynchronizedActivityCollection();
 
@@ -112,12 +128,18 @@ internal sealed class CaptureTestHost : IAsyncDisposable
 		builder.WebHost.UseTestServer();
 		builder.Logging.ClearProviders();
 
+		if (configuration is not null)
+			builder.Configuration.AddInMemoryCollection(configuration);
+
+		configureServices?.Invoke(builder.Services);
+
 		builder.Services
 			.AddElasticOpenTelemetry(new ElasticOpenTelemetryOptions
 			{
 				SkipOtlpExporter = true,
 				AdditionalLogger = logger,
-				HttpServer = httpServer
+				HttpServer = httpServer,
+				SkipInstrumentationAssemblyScanning = skipInstrumentationAssemblyScanning
 			})
 			.WithTracing(t =>
 			{
@@ -126,6 +148,10 @@ internal sealed class CaptureTestHost : IAsyncDisposable
 			});
 
 		var app = builder.Build();
+
+		if (buildTracerProviderBeforeStart)
+			_ = app.Services.GetRequiredService<TracerProvider>();
+
 		configureApp(app);
 		await app.StartAsync();
 

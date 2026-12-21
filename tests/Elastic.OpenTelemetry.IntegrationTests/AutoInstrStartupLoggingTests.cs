@@ -106,7 +106,7 @@ public class AutoInstrStartupLoggingTests(RedistributableFixture fixture)
 
 		// EDOT's own messages from the plugin hooks.
 		analyzer.AssertMessageOccursOnce(PluginTracingMessage);
-		analyzer.AssertContainsEventId(42, "ActivitySourceAdded — Elastic.Transport added by BeforeConfigureTracerProvider");
+		analyzer.AssertDoesNotContainEventId(42, "upstream owns profiler ActivitySource registration");
 		analyzer.AssertContainsEventId(20, "ConfiguredSignalProvider — traces configured via the plugin");
 		analyzer.AssertContainsEventId(12, "ConfiguredOtlpExporterOptions — OTLP exporter options configured via the plugin");
 

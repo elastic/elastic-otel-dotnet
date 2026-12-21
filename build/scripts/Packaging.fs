@@ -207,19 +207,35 @@ let stageInstrumentationScript (stagedZips:List<ReleaseAsset * FileInfo>) =
     let script = copyScript.CopyTo(wrapperScript.FullName, true)
     (stageScript, script)
 
+/// Replaces text in an upstream installer script. Fails the build when the upstream script no longer contains the
+/// text, so an upstream change cannot silently ship an installer that still points at upstream or at the wrong release.
+let private replaceInScript (script: string) (oldValue: string) (newValue: string) (contents: string) =
+    if not (contents.Contains oldValue) then
+        failwithf $"'%s{script}' no longer contains '%s{oldValue}'. The upstream script has changed; update Packaging.fs to match."
+    contents.Replace(oldValue, newValue)
+
+/// The upstream installers default to upstream's release tag (for example v1.20.0) and only accept v-prefixed
+/// versions. EDOT release tags carry no 'v' prefix (for example 1.8.0), so the installers must default to that tag
+/// and accept that format, or every download is from a tag that does not exist.
+let private upstreamReleaseTag () = "v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString
+let private elasticReleaseTag () = Software.Version.Normalize()
+
 let stageInstallationBashScript () =
     let installScript = downloadFileInfo "otel-dotnet-auto-install.sh"
     let staged = installScript.CopyTo ((stageFile installScript).FullName, true)
+    let replace = replaceInScript installScript.Name
     let contents =
-        (File.ReadAllText staged.FullName)
-            .Replace("open-telemetry/opentelemetry-dotnet-instrumentation", "elastic/elastic-otel-dotnet")
-            .Replace("/open-telemetry/opentelemetry-dotnet-instrumentation/", "/elastic/elastic-otel-dotnet/")
-            .Replace("opentelemetry-dotnet-instrumentation", "elastic-dotnet-instrumentation")
-            .Replace("v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString, "v" + Software.Version.Normalize())
-            // EDOT releases do not yet use immutable GitHub releases. Do not require
-            // consumers to install the GitHub CLI while release verification is unavailable.
-            .Replace("SKIP_RELEASE_VERIFICATION:-false", "SKIP_RELEASE_VERIFICATION:-true")
-            
+        File.ReadAllText staged.FullName
+        |> replace "open-telemetry/opentelemetry-dotnet-instrumentation" "elastic/elastic-otel-dotnet"
+        |> replace "opentelemetry-dotnet-instrumentation" "elastic-dotnet-instrumentation"
+        |> replace $"VERSION=\"%s{upstreamReleaseTag ()}\"" $"VERSION=\"%s{elasticReleaseTag ()}\""
+        |> replace "grep -Eq '^v(0|" "grep -Eq '^(0|"
+        |> replace "vMAJOR" "MAJOR"
+        |> replace "(for example, v1.17.0-beta.1)" "(for example, 1.0.0-beta.1)"
+        // EDOT releases do not yet use immutable GitHub releases. Do not require
+        // consumers to install the GitHub CLI while release verification is unavailable.
+        |> replace "SKIP_RELEASE_VERIFICATION:-false" "SKIP_RELEASE_VERIFICATION:-true"
+
     let elasticInstall = distroFile installScript
     File.WriteAllText(elasticInstall.FullName, contents)
 
@@ -234,25 +250,35 @@ let stageInstallationPsScript () =
     let installScript = downloadFileInfo "OpenTelemetry.DotNet.Auto.psm1"
     let staged = installScript.CopyTo ((stageFile installScript).FullName, true)
    
+    let replace = replaceInScript installScript.Name
     let envMarker = "\"OTEL_DOTNET_AUTO_HOME\"               = $OTEL_DOTNET_AUTO_HOME;"
     let contents =
-        (File.ReadAllText staged.FullName)
-            .Replace("open-telemetry/opentelemetry-dotnet-instrumentation", "elastic/elastic-otel-dotnet")
-            .Replace("/open-telemetry/opentelemetry-dotnet-instrumentation/", "/elastic/elastic-otel-dotnet/")
-            .Replace("opentelemetry-dotnet-instrumentation", "elastic-dotnet-instrumentation")
-            .Replace("OpenTelemetry .NET Automatic Instrumentation", "Elastic Distribution of OpenTelemetry (EDOT) .NET")
-            .Replace("OpenTelemetry.DotNet.Auto", "Elastic.OpenTelemetry.DotNet")
-            // Keep the Windows module aligned with the Bash installer above.
-            .Replace("[switch]$SkipReleaseVerification", "[switch]$SkipReleaseVerification = $true")
-            .Replace(envMarker,
-                     [
-                        envMarker
-                        "#Elastic Distribution"
-                        "\"OTEL_DOTNET_AUTO_PLUGINS\"            = \"Elastic.OpenTelemetry.AutoInstrumentationPlugin, Elastic.OpenTelemetry.AutoInstrumentation\""
-                     ]
-                     |> String.concat "\r\n        "
-            )
-            .Replace("v" + Software.OpenTelemetryAutoInstrumentationVersion.AsString, "v" + Software.Version.Normalize())
+        File.ReadAllText staged.FullName
+        |> replace "open-telemetry/opentelemetry-dotnet-instrumentation" "elastic/elastic-otel-dotnet"
+        |> replace "opentelemetry-dotnet-instrumentation" "elastic-dotnet-instrumentation"
+        |> replace "OpenTelemetry .NET Automatic Instrumentation" "Elastic Distribution of OpenTelemetry (EDOT) .NET"
+        |> replace "OpenTelemetry.DotNet.Auto" "Elastic.OpenTelemetry.DotNet"
+        // Update-OpenTelemetryCore unloads the module by name with different casing, which the rename above misses.
+        |> replace "Remove-Module OpenTelemetry.Dotnet.Auto" "Remove-Module Elastic.OpenTelemetry.DotNet"
+        // Keep the Windows module aligned with the Bash installer above.
+        |> replace "[switch]$SkipReleaseVerification" "[switch]$SkipReleaseVerification = $true"
+        |> replace envMarker
+               ([
+                   envMarker
+                   "#Elastic Distribution"
+                   "\"OTEL_DOTNET_AUTO_PLUGINS\"            = \"Elastic.OpenTelemetry.AutoInstrumentationPlugin, Elastic.OpenTelemetry.AutoInstrumentation\""
+                ]
+                |> String.concat "\r\n        ")
+        |> replace $"$version = \"%s{upstreamReleaseTag ()}\"" $"$version = \"%s{elasticReleaseTag ()}\""
+        |> replace "$semanticVersionPattern = '^v(0|" "$semanticVersionPattern = '^(0|"
+        // Update-OpenTelemetryCore compares the newest release tag (no prefix) with the installed version, which the
+        // module reports with a 'v' prefix, so pre-release ranking must accept both forms.
+        |> replace """-match "^v\d+\.\d+\.\d+?""" """-match "^v?\d+\.\d+\.\d+?"""
+        // The upstream module reports the installed version from upstream's assembly, which in EDOT carries
+        // upstream's version (for example 1.20.0), not the EDOT release. Update-OpenTelemetryCore compares it with
+        // the newest EDOT release tag, so report the version of the EDOT plugin from the same folder instead.
+        |> replace "Get-AssemblyDllFileVersion 'OpenTelemetry.AutoInstrumentation.dll'"
+                   "Get-AssemblyDllFileVersion 'Elastic.OpenTelemetry.AutoInstrumentation.dll'"
     let elasticInstall = distroFile installScript
     //ensure we write our new module name
     File.WriteAllText(elasticInstall.FullName.Replace("elastic.DotNet.Auto", "Elastic.OpenTelemetry.DotNet"), contents);

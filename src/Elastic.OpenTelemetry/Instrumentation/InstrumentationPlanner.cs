@@ -39,7 +39,8 @@ internal static class InstrumentationPlanner
 
 		plan.Add(new(InstrumentationStepKind.AddActivitySource, "Elastic.Transport"));
 
-		AddAssemblyScanningStep(plan, facts, ContribTraceInstrumentation.GetReflectionInstrumentationAssemblies());
+		if (InstrumentationFacts.RuntimeSupportsDynamicCode)
+			AddAssemblyScanningStep(plan, facts, ContribTraceInstrumentation.GetReflectionInstrumentationAssemblies());
 
 		// ASP.NET Core is registered outside the catalogue so EDOT can record exceptions on request spans by default.
 		// Failed requests are then highlighted in the UI, with the exception details available from the span event.
@@ -51,9 +52,17 @@ internal static class InstrumentationPlanner
 				plan.Add(new(InstrumentationStepKind.AddAspNetTraceInstrumentation));
 		}
 
-		// Header capture also applies to manually registered ASP.NET instrumentation, so it does not depend on scanning.
-		if (facts.TargetFramework == TargetFrameworkFamily.NetFramework)
-			plan.Add(new(InstrumentationStepKind.ConfigureAspNetHeaderCapture));
+		// Header capture also applies to manually registered ASP.NET and ASP.NET Core instrumentation, so it does not depend
+		// on scanning, nor on dynamic code: on Native AOT the application registers the instrumentation itself.
+		switch (facts.TargetFramework)
+		{
+			case TargetFrameworkFamily.NetFramework:
+				plan.Add(new(InstrumentationStepKind.ConfigureAspNetHeaderCapture));
+				break;
+			case TargetFrameworkFamily.Net:
+				plan.Add(new(InstrumentationStepKind.ConfigureAspNetCoreHeaderCapture));
+				break;
+		}
 
 		return [.. plan];
 	}
@@ -104,7 +113,8 @@ internal static class InstrumentationPlanner
 
 		plan.Add(new(InstrumentationStepKind.AddMeter, "System.Net.NameResolution"));
 
-		AddAssemblyScanningStep(plan, facts, ContribMetricsInstrumentation.GetMetricsInstrumentationAssembliesInfo());
+		if (InstrumentationFacts.RuntimeSupportsDynamicCode)
+			AddAssemblyScanningStep(plan, facts, ContribMetricsInstrumentation.GetMetricsInstrumentationAssembliesInfo());
 
 		return [.. plan];
 	}
@@ -117,12 +127,15 @@ internal static class InstrumentationPlanner
 			new(InstrumentationStepKind.AddProcessRuntimeDetector)
 		};
 
-		AddAssemblyScanningStep(plan, facts, ContribResourceDetectors.GetContribResourceDetectors());
+		if (InstrumentationFacts.RuntimeSupportsDynamicCode)
+			AddAssemblyScanningStep(plan, facts, ContribResourceDetectors.GetContribResourceDetectors());
 
 		return [.. plan];
 	}
 
-	// Assembly scanning is not trim-safe, so it does not run on Native AOT.
+	// Native AOT applications register contrib instrumentation themselves, so assembly scanning does not run there. Callers
+	// also check InstrumentationFacts.RuntimeSupportsDynamicCode, which the Native AOT compiler folds: it then drops the
+	// catalogue, whose type names would otherwise keep the contrib registration methods in the application.
 	private static void AddAssemblyScanningStep(List<InstrumentationStep> plan, InstrumentationFacts facts, InstrumentationAssemblyInfo[] catalogue)
 	{
 		if (!facts.IsDynamicCodeSupported)

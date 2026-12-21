@@ -1,7 +1,8 @@
 <!--
   NuGetConsumer.Aot.Net10: a non-web console application that consumes the packed Elastic.OpenTelemetry package
-  and is published trimmed and as native AOT by the AOT compatibility tests. It verifies that configuring HTTP
-  header capture in a non-web process neither loads ASP.NET Core assemblies nor fails on their absence.
+  and is published untrimmed, trimmed and as native AOT by the AOT compatibility tests. It verifies that configuring
+  HTTP header capture in a non-web process neither loads ASP.NET Core assemblies nor fails on their absence, and
+  that assembly scanning registers a contrib instrumentation the application references but never calls.
 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
@@ -27,6 +28,11 @@
   </ItemGroup>
   <ItemGroup Condition="'$(ElasticOtelVersion)' == ''">
     <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Referenced but never called: only EDOT's assembly scanning registers it. -->
+    <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" Version="1.22.0" />
   </ItemGroup>
 
 </Project>

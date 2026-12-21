@@ -63,7 +63,7 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 
 		try
 		{
-			await PublishAsync(ProjectName, "net10.0", scratch, nativeAot);
+			await PublishAsync(ProjectName, "net10.0", scratch, nativeAot ? PublishMode.NativeAot : PublishMode.Trimmed);
 			Assert.Empty(Directory.GetFiles(publishDirectory, "Microsoft.AspNetCore*.dll", SearchOption.AllDirectories));
 
 			await using var app = ProcessRunner.Start(
@@ -105,17 +105,21 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 
 	[Trait("Category", "AotCompatibility")]
 	[Theory]
-	[InlineData(true, "net10.0")]
-	[InlineData(false, "net10.0")]
-	[InlineData(true, "net11.0")]
-	[InlineData(false, "net11.0")]
-	public async Task PackedWebConsumer_CapturesHeaders_WhenTrimmedOrNativeAot(bool nativeAot, string targetFramework)
+	[InlineData(true, "net10.0", false)]
+	[InlineData(true, "net10.0", true)]
+	[InlineData(false, "net10.0", false)]
+	[InlineData(false, "net10.0", true)]
+	[InlineData(true, "net11.0", false)]
+	[InlineData(true, "net11.0", true)]
+	[InlineData(false, "net11.0", false)]
+	[InlineData(false, "net11.0", true)]
+	public async Task PackedWebConsumer_CapturesHeaders_WhenTrimmedOrNativeAot(bool nativeAot, string targetFramework, bool replaceActivity)
 	{
 		const string projectName = "NuGetConsumer.WebApi.Net10";
 		var scratch = Path.Combine(Path.GetTempPath(), $"edot-web-consumer-{targetFramework}-{Guid.NewGuid():N}");
 		try
 		{
-			await PublishAsync(projectName, targetFramework, scratch, nativeAot);
+			await PublishAsync(projectName, targetFramework, scratch, nativeAot ? PublishMode.NativeAot : PublishMode.Trimmed);
 			var publishDirectory = Path.Combine(scratch, "publish");
 			await using var app = ProcessRunner.Start(
 				Path.Combine(publishDirectory, projectName + TestPaths.ExecutableExtension),
@@ -125,6 +129,8 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 					["ELASTIC_OTEL_SKIP_OTLP_EXPORTER"] = "true",
 					["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id",
 					["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id",
+					["EDOT_TEST_HTTP_CAPTURE_REPLACEMENT"] = replaceActivity ? "true" : "false",
+					["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN"] = replaceActivity ? "true" : "false",
 				},
 				output);
 
@@ -135,6 +141,13 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 			Assert.NotNull(record);
 			NativeAotCompatibilityTests.AssertTag(record, "http.request.header.x-request-id", "request-id");
 			NativeAotCompatibilityTests.AssertTag(record, "http.response.header.x-response-id", "response-id");
+			if (replaceActivity)
+			{
+				Assert.Contains("HOSTING_ACTIVITY_REPLACED=True", app.Output);
+				Assert.Contains("0af7651916cd43dd8448eb211c80319c b7ad6b7169203331", record);
+				Assert.Contains("USER_REQUEST_ENRICHER_CALLS=2", app.Output);
+				Assert.Contains("USER_RESPONSE_ENRICHER_CALLS=2", app.Output);
+			}
 		}
 		finally
 		{
@@ -142,14 +155,72 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 		}
 	}
 
-	private async Task PublishAsync(string projectName, string targetFramework, string scratch, bool nativeAot)
+	// Assembly scanning registers contrib instrumentation the application references, so trimming the application must
+	// not change what is registered. Native AOT does not scan, and is not covered here.
+	[Trait("Category", "AotCompatibility")]
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task PackedConsumer_RegistersReferencedContribInstrumentation_WhetherOrNotTrimmed(bool trimmed)
+	{
+		var scratch = Path.Combine(Path.GetTempPath(), $"edot-scanning-consumer-{(trimmed ? "trimmed" : "untrimmed")}-{Guid.NewGuid():N}");
+		var publishDirectory = Path.Combine(scratch, "publish");
+		var logDirectory = Path.Combine(scratch, "logs");
+		Directory.CreateDirectory(logDirectory);
+
+		try
+		{
+			await PublishAsync(ProjectName, "net10.0", scratch, trimmed ? PublishMode.Trimmed : PublishMode.Untrimmed);
+
+			await using var app = ProcessRunner.Start(
+				Path.Combine(publishDirectory, ProjectName + TestPaths.ExecutableExtension),
+				publishDirectory,
+				new Dictionary<string, string>
+				{
+					["ELASTIC_OTEL_SKIP_OTLP_EXPORTER"] = "true",
+					["ELASTIC_OTEL_LOG_TARGETS"] = "file",
+					["OTEL_DOTNET_AUTO_LOG_DIRECTORY"] = logDirectory,
+					["OTEL_LOG_LEVEL"] = "debug",
+				},
+				output);
+
+			await app.WaitForExitAsync(TimeSpan.FromMinutes(2));
+
+			Assert.Equal(0, app.ExitCode);
+			Assert.Contains("APP_COMPLETE", app.Output);
+
+			var log = string.Join("\n", Directory.GetFiles(logDirectory, "*.log", SearchOption.AllDirectories).Select(File.ReadAllText));
+			output.WriteLine(log);
+
+			Assert.Contains("Added contrib instrumentation 'SqlClient'", log);
+			Assert.DoesNotContain("EventId: 36,", log);
+		}
+		finally
+		{
+			TestPaths.TryDeleteDirectory(scratch);
+		}
+	}
+
+	public enum PublishMode
+	{
+		Untrimmed,
+		Trimmed,
+		NativeAot
+	}
+
+	private async Task PublishAsync(string projectName, string targetFramework, string scratch, PublishMode mode)
 	{
 		var project = Path.Combine(TestPaths.SolutionRoot, "test-applications", projectName, $"{projectName}.csproj");
 		var isolatedPaths =
 			$"\"-p:BaseOutputPath={Path.Combine(scratch, "bin").Replace('\\', '/')}/\" " +
 			$"\"-p:BaseIntermediateOutputPath={Path.Combine(scratch, "obj").Replace('\\', '/')}/\"";
 		var common = $"-r {TestPaths.RuntimeIdentifier} -p:TargetFramework={targetFramework} {isolatedPaths} -p:ElasticOtelVersion={fixture.PackageVersion}";
-		var publishMode = nativeAot ? "-p:PublishAot=true" : "-p:PublishTrimmed=true -p:SelfContained=true";
+		var publishMode = mode switch
+		{
+			PublishMode.NativeAot => "-p:PublishAot=true",
+			PublishMode.Trimmed => "-p:PublishTrimmed=true -p:SelfContained=true",
+			_ => "-p:SelfContained=false"
+		};
 
 		var restore = await ProcessRunner.RunDotnetAsync(
 			$"restore \"{project}\" --configfile \"{fixture.NuGetConfigPath}\" --packages \"{fixture.PackagesPath}\" {common} {publishMode}",

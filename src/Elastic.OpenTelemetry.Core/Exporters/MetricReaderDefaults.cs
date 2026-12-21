@@ -39,15 +39,15 @@ internal static class MetricReaderDefaults
 			return;
 
 		// An explicit preference has already been applied by the SDK and must not be overwritten.
-		if (IsKnownPreference(Environment.GetEnvironmentVariable(TemporalityPreferenceVariable)))
+		if (SdkAppliesPreference(Environment.GetEnvironmentVariable(TemporalityPreferenceVariable)))
 			return;
 
 		MetricReaderOptions(options);
 	}
 
-	// Mirrors the values the SDK accepts. Anything else is ignored by the SDK, so the EDOT default still applies.
-	private static bool IsKnownPreference(string? value) =>
-		string.Equals(value, "cumulative", StringComparison.OrdinalIgnoreCase) ||
-		string.Equals(value, "delta", StringComparison.OrdinalIgnoreCase) ||
-		string.Equals(value, "lowmemory", StringComparison.OrdinalIgnoreCase);
+	// The same parse the OTLP exporter uses (OtlpServiceCollectionExtensions.AddOtlpExporterMetricsServices), so the
+	// EDOT default applies exactly when the SDK ignored the value. Enum.TryParse also accepts surrounding whitespace,
+	// numbers and comma-separated flags.
+	private static bool SdkAppliesPreference(string? value) =>
+		!string.IsNullOrWhiteSpace(value) && Enum.TryParse<MetricReaderTemporalityPreference>(value, true, out _);
 }

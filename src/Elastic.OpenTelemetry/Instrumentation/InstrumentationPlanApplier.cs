@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information
 
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
@@ -19,8 +18,6 @@ namespace Elastic.OpenTelemetry.Instrumentation;
 /// </summary>
 internal static class InstrumentationPlanApplier
 {
-	[UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026", Justification = "Reflection registration is guarded by " +
-		"InstrumentationFacts.RuntimeSupportsDynamicCode (RuntimeFeature.IsDynamicCodeSupported on .NET).")]
 	internal static void Apply<T>(T builder, ReadOnlySpan<InstrumentationStep> plan, BuilderState builderState) where T : class
 	{
 		var logger = builderState.Components.Logger;
@@ -58,14 +55,18 @@ internal static class InstrumentationPlanApplier
 					logger.LogSkippingAssemblyScanning(builder.GetType().Name, builderInstanceId);
 					break;
 				case InstrumentationStepKind.AddContribInstrumentationViaReflection:
-					// The planner's facts are not visible to the trimmer, so the runtime feature is checked again before code that is not trim-safe runs.
-					if (InstrumentationFacts.RuntimeSupportsDynamicCode)
-						AddContribInstrumentationViaReflection(builder, logger, step.Catalogue, builderInstanceId);
+					AddContribInstrumentationViaReflection(builder, logger, step.Catalogue, builderInstanceId);
 					break;
 				case InstrumentationStepKind.AddAspNetCoreTraceInstrumentation when builder is TracerProviderBuilder tracer:
+					// Planned only with assembly scanning, which Native AOT does not run. The folded check lets the compiler drop it.
 					if (InstrumentationFacts.RuntimeSupportsDynamicCode)
 						AspNetInstrumentation.AddAspNetCore(tracer, builderState);
 					break;
+#if NET
+				case InstrumentationStepKind.ConfigureAspNetCoreHeaderCapture when builder is TracerProviderBuilder tracer:
+					AspNetInstrumentation.ConfigureAspNetCoreHeaderCapture(tracer, builderState);
+					break;
+#endif
 #if NETFRAMEWORK
 				case InstrumentationStepKind.AddAspNetTraceInstrumentation when builder is TracerProviderBuilder tracer:
 					AspNetInstrumentation.AddAspNet(tracer, builderState);
@@ -89,7 +90,7 @@ internal static class InstrumentationPlanApplier
 		_ => null
 	};
 
-	[RequiresUnreferencedCode("Accesses assemblies and methods dynamically using reflection. This is by design and cannot be made trim compatible.")]
+	// Each catalogue entry names its type with a constant that the trimmer resolves, so the lookups below are trim-safe.
 	private static void AddContribInstrumentationViaReflection<T>(T builder, ILogger logger, ReadOnlySpan<InstrumentationAssemblyInfo> assemblyInfos, string builderInstanceId)
 		where T : class
 	{
@@ -99,7 +100,7 @@ internal static class InstrumentationPlanApplier
 		{
 			try
 			{
-				var type = Type.GetType($"{assemblyInfo.FullyQualifiedType}, {assemblyInfo.AssemblyName}");
+				var type = Type.GetType(assemblyInfo.TypeName);
 
 				if (type is null)
 				{

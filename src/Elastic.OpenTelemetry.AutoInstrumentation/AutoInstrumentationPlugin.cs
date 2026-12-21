@@ -10,6 +10,11 @@ using Elastic.OpenTelemetry.Exporters;
 using Elastic.OpenTelemetry.Instrumentation.Http;
 using OpenTelemetry.Instrumentation.AspNet;
 #endif
+#if NET
+using System.Reflection;
+using Elastic.OpenTelemetry.Instrumentation.Http;
+using OpenTelemetry.Instrumentation.AspNetCore;
+#endif
 using Elastic.OpenTelemetry.Resources;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
@@ -39,6 +44,9 @@ public class AutoInstrumentationPlugin :
 	IConfigureLogsOptions<OpenTelemetryLoggerOptions>
 #if NETFRAMEWORK
 	, IConfigureTracesOptions<AspNetTraceInstrumentationOptions>
+#endif
+#if NET
+	, IConfigureTracesOptions<AspNetCoreTraceInstrumentationOptions>
 #endif
 {
 	// NOTE: We don't use nameof + string interpolation for the bootstrap log messages.
@@ -109,7 +117,6 @@ public class AutoInstrumentationPlugin :
 		{
 			logger.LogInformation("Configuring Elastic Distribution of OpenTelemetry .NET defaults for tracing auto-instrumentation.");
 
-			ElasticTracerProviderBuilderExtensions.AddActivitySourceWithLogging(builder, logger, "Elastic.Transport", "<n/a>");
 			ElasticTracerProviderBuilderExtensions.AddElasticProcessorsCore(builder, null, Components, null);
 
 			logger.LogConfiguredSignalProvider("Traces", nameof(TracerProviderBuilder), "<n/a>");
@@ -177,6 +184,50 @@ public class AutoInstrumentationPlugin :
 			try
 			{
 				logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex);
+			}
+			catch
+			{
+				// Diagnostics must never fail options configuration.
+			}
+		}
+	}
+#endif
+
+#if NET
+	/// <summary>
+	/// Chains the Elastic HTTP header capture enrichers onto the ASP.NET Core trace instrumentation options.
+	/// </summary>
+	/// <remarks>
+	/// The auto-instrumentation assigns its own header enrichers before invoking this hook, so they always run first. The
+	/// hook is only invoked once ASP.NET Core is loaded. The enrichers capture onto the Activity the instrumentation exports,
+	/// including one it creates in place of the hosting Activity. The options are left untouched unless header capture is
+	/// configured or OpAMP is enabled.
+	/// </remarks>
+	/// <param name="options">ASP.NET Core trace instrumentation options.</param>
+	public void ConfigureTracesOptions(AspNetCoreTraceInstrumentationOptions options)
+	{
+		var logger = Components.Logger;
+		logger.LogDebug("AutoInstrumentationPlugin: ConfigureTracesOptions(AspNetCoreTraceInstrumentationOptions) invoked");
+
+		try
+		{
+			if (!Components.ShouldRegisterHttpServerCapture())
+				return;
+
+			// Resolved here, not in static fields, which every application would initialize: the properties are typed with
+			// HttpRequest and HttpResponse, which a console application cannot load. Named through nameof, so the plugin
+			// names no ASP.NET Core type.
+			var optionsType = typeof(AspNetCoreTraceInstrumentationOptions);
+			var requestEnricherProperty = optionsType.GetProperty(nameof(AspNetCoreTraceInstrumentationOptions.EnrichWithHttpRequest), BindingFlags.Public | BindingFlags.Instance);
+			var responseEnricherProperty = optionsType.GetProperty(nameof(AspNetCoreTraceInstrumentationOptions.EnrichWithHttpResponse), BindingFlags.Public | BindingFlags.Instance);
+
+			AspNetCoreHttpCapture.InstallEnrichers(options, requestEnricherProperty, responseEnricherProperty, Components.HttpServerCapture, logger);
+		}
+		catch (Exception ex)
+		{
+			try
+			{
+				logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex);
 			}
 			catch
 			{

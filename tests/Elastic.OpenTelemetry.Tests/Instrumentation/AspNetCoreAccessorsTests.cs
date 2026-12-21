@@ -42,6 +42,33 @@ public sealed class AspNetCoreAccessorsTests
 	}
 
 	[Fact]
+	public void IsHttpRequestAndIsHttpResponse_AcceptOnlyTheirOwnType()
+	{
+		var context = new DefaultHttpContext();
+
+		Assert.True(AspNetCoreAccessors.IsHttpRequest(context.Request), "An HttpRequest should be recognized as an HTTP request.");
+		Assert.False(AspNetCoreAccessors.IsHttpRequest(context.Response), "An HttpResponse should not be recognized as an HTTP request.");
+		Assert.False(AspNetCoreAccessors.IsHttpRequest(context), "An HttpContext should not be recognized as an HTTP request.");
+		Assert.False(AspNetCoreAccessors.IsHttpRequest(null), "Null should not be recognized as an HTTP request.");
+		Assert.False(AspNetCoreAccessors.IsHttpRequest(new object()), "An unrelated object should not be recognized as an HTTP request.");
+
+		Assert.True(AspNetCoreAccessors.IsHttpResponse(context.Response), "An HttpResponse should be recognized as an HTTP response.");
+		Assert.False(AspNetCoreAccessors.IsHttpResponse(context.Request), "An HttpRequest should not be recognized as an HTTP response.");
+		Assert.False(AspNetCoreAccessors.IsHttpResponse(context), "An HttpContext should not be recognized as an HTTP response.");
+		Assert.False(AspNetCoreAccessors.IsHttpResponse(null), "Null should not be recognized as an HTTP response.");
+		Assert.False(AspNetCoreAccessors.IsHttpResponse(new object()), "An unrelated object should not be recognized as an HTTP response.");
+	}
+
+	[Fact]
+	public void RequestAndResponseAccessors_ReturnTheSameHeaderDictionariesAsTheTypedApi()
+	{
+		var context = new DefaultHttpContext();
+
+		Assert.Same(context.Request.Headers, AspNetCoreAccessors.HeadersOfRequest(context.Request));
+		Assert.Same(context.Response.Headers, AspNetCoreAccessors.HeadersOfResponse(context.Response));
+	}
+
+	[Fact]
 	public void Accessors_ReturnTheSameHeaderDictionariesAsTheTypedApi()
 	{
 		var context = new DefaultHttpContext();

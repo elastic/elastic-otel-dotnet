@@ -39,9 +39,6 @@ internal class TraceInstrumentations(IEnumerable<TraceInstrumentation> instrumen
 [EnumExtensions]
 internal enum TraceInstrumentation
 {
-	/// <summary>ADO.NET.</summary>
-	AdoNet,
-
 	/// <summary>ASP.NET (.NET Framework) MVC / WebApi.</summary>
 	AspNet,
 
@@ -96,23 +93,14 @@ internal enum TraceInstrumentation
 	/// <summary>Quartz.</summary>
 	Quartz,
 
-	/// <summary>RabbitMQ.Client.</summary>
-	RabbitMq,
-
 	/// <summary>Microsoft.Data.SqlClient, System.Data.SqlClient and System.Data (shipped with.NET Framework).</summary>
 	SqlClient,
-
-	/// <summary>Microsoft.Data.Sqlite.</summary>
-	Sqlite,
 
 	/// <summary>StackExchange.Redis.</summary>
 	StackExchangeRedis,
 
 	/// <summary>WCF client.</summary>
 	WcfClient,
-
-	/// <summary>CoreWCF.Primitives.</summary>
-	WcfCore,
 
 	/// <summary>WCF server.</summary>
 	WcfService

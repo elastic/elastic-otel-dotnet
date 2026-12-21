@@ -27,7 +27,7 @@ namespace Elastic.OpenTelemetry.Instrumentation.Http;
 /// <para>
 /// Accessors do not check the runtime type of their argument. Passing an object of the wrong type is memory-unsafe,
 /// so the raw accessors are private and, apart from the null-receiver binding probes, every entry point takes an
-/// object that <see cref="IsHttpContext"/> accepted.
+/// object that <see cref="IsHttpContext"/>, <see cref="IsHttpRequest"/> or <see cref="IsHttpResponse"/> accepted.
 /// </para>
 /// </remarks>
 internal static class AspNetCoreAccessors
@@ -43,6 +43,10 @@ internal static class AspNetCoreAccessors
 	// A constant type name: resolves to null when ASP.NET Core is not part of the application. First touched when an
 	// event is handled, never during listener discovery.
 	private static readonly Type? HttpContextType = Type.GetType(HttpContextTypeName);
+
+	// Resolved only when HttpContext resolved, so non-web applications do not probe for the other types.
+	private static readonly Type? HttpRequestType = HttpContextType is null ? null : Type.GetType(HttpRequestTypeName);
+	private static readonly Type? HttpResponseType = HttpContextType is null ? null : Type.GetType(HttpResponseTypeName);
 
 	internal static Exception? BindingFailure { get; } = HttpContextType is null
 		? null
@@ -66,6 +70,30 @@ internal static class AspNetCoreAccessors
 	/// </summary>
 	internal static bool IsHttpContext([NotNullWhen(true)] object? payload) =>
 		payload is not null && BindingFailure is null && HttpContextType is { } httpContextType && httpContextType.IsInstanceOfType(payload);
+
+	/// <summary>
+	/// <c>true</c> when <paramref name="payload"/> is an <c>HttpRequest</c> the accessors may be used with.
+	/// </summary>
+	internal static bool IsHttpRequest([NotNullWhen(true)] object? payload) =>
+		payload is not null && BindingFailure is null && HttpRequestType is { } httpRequestType && httpRequestType.IsInstanceOfType(payload);
+
+	/// <summary>
+	/// <c>true</c> when <paramref name="payload"/> is an <c>HttpResponse</c> the accessors may be used with.
+	/// </summary>
+	internal static bool IsHttpResponse([NotNullWhen(true)] object? payload) =>
+		payload is not null && BindingFailure is null && HttpResponseType is { } httpResponseType && httpResponseType.IsInstanceOfType(payload);
+
+	/// <summary>
+	/// Headers of an object accepted by <see cref="IsHttpRequest"/>.
+	/// </summary>
+	internal static IDictionary<string, StringValues> HeadersOfRequest(object httpRequest) =>
+		(IDictionary<string, StringValues>)GetRequestHeaders(httpRequest);
+
+	/// <summary>
+	/// Headers of an object accepted by <see cref="IsHttpResponse"/>.
+	/// </summary>
+	internal static IDictionary<string, StringValues> HeadersOfResponse(object httpResponse) =>
+		(IDictionary<string, StringValues>)GetResponseHeaders(httpResponse);
 
 	/// <summary>
 	/// Request headers of an object accepted by <see cref="IsHttpContext"/>. <c>IHeaderDictionary</c> is consumed
