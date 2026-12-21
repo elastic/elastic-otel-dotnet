@@ -155,24 +155,21 @@ If the application pool isn't set to **No Managed Code**, the profiler doesn't r
 
 ## Step 4: Install EDOT .NET and register it for IIS
 
-Download the PowerShell module and the Windows archive from the same release, install the EDOT .NET files from the local archive, and register the instrumentation for IIS:
+Download the PowerShell module from the release, install the EDOT .NET files, and register the instrumentation for IIS:
 
 ```powershell
-$version = "1.8.0"   # use the latest release version
-$base = "https://github.com/elastic/elastic-otel-dotnet/releases/download/$version"
+$version = "1.9.0"   # use the latest release version
 $module_path = Join-Path $env:temp "Elastic.OpenTelemetry.DotNet.psm1"
-$zip_path = Join-Path $env:temp "elastic-dotnet-instrumentation-windows.zip"
 
-Invoke-WebRequest -Uri "$base/Elastic.OpenTelemetry.DotNet.psm1" -OutFile $module_path -UseBasicParsing
-Invoke-WebRequest -Uri "$base/elastic-dotnet-instrumentation-windows.zip" -OutFile $zip_path -UseBasicParsing
+Invoke-WebRequest -Uri "https://github.com/elastic/elastic-otel-dotnet/releases/download/$version/Elastic.OpenTelemetry.DotNet.psm1" -OutFile $module_path -UseBasicParsing
 Import-Module $module_path
 
-Install-OpenTelemetryCore -LocalPath $zip_path
+Install-OpenTelemetryCore
 Register-OpenTelemetryForIIS
 ```
 
 :::{note}
-The 1.8.0 module builds its download URL with a `v` prefix (`.../releases/download/v1.8.0/...`), but the release tag is `1.8.0`, so `Install-OpenTelemetryCore` without `-LocalPath` fails with `Invoke-WebRequest : Not Found`. Downloading the archive yourself and passing `-LocalPath` avoids the problem.
+Use {{edot}} .NET 1.9.0 or later. Version 1.8.0 of the module builds its download URL with a `v` prefix (`.../releases/download/v1.8.0/...`) that doesn't match the release tag, so `Install-OpenTelemetryCore` fails with `Invoke-WebRequest : Not Found`.
 :::
 
 Check the installation:
@@ -183,7 +180,7 @@ Test-Path "$env:ProgramFiles\OpenTelemetry .NET AutoInstrumentation\net\OpenTele
 Get-OpenTelemetryInstallVersion
 ```
 
-The first command prints `C:\Program Files\OpenTelemetry .NET AutoInstrumentation`. The second prints `True`. The third prints the version of the bundled upstream OpenTelemetry .NET Automatic Instrumentation, not the EDOT .NET version. For EDOT .NET 1.8.0 it prints `v1.20.0`.
+The first command prints `C:\Program Files\OpenTelemetry .NET AutoInstrumentation`. The second prints `True`. The third prints the installed {{edot}} .NET version, which matches the `$version` you installed.
 
 `Register-OpenTelemetryForIIS` sets the environment variables that turn on the profiler for the IIS services (`W3SVC` and `WAS`), including the variable that loads the EDOT .NET plugin, and then restarts IIS. Add `-NoReset` to skip the restart. For the list of variables, refer to [Configure zero-code instrumentation manually](/reference/edot-dotnet/setup/zero-code-manual.md).
 
