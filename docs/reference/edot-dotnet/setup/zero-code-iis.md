@@ -135,6 +135,11 @@ Test-NetConnection localhost -Port 4318
 
    The output starts with `StatusCode        : 200` and `StatusDescription : OK`. A `500.19` or `500.0` error means the Hosting Bundle is missing or was installed before IIS. Go back to step 1.
 
+   :::{image} images/iis-otel-demo-home.png
+   :alt: The sample application home page at localhost:8080
+   :screenshot:
+   :::
+
 5. Check that the application pool has no managed runtime and the site is running:
 
    ```powershell
@@ -218,6 +223,11 @@ Run the traffic script from the sample repository. It sends a mix of page views 
 
 In Kibana, open **Observability** > **Applications** > **Service inventory**. The `iis-otel-demo` service appears after a minute or two.
 
+:::{image} images/iis-otel-demo-service-inventory.png
+:alt: The Service inventory page listing the iis-otel-demo service
+:screenshot:
+:::
+
 To confirm that the {{edot}} plugin is loaded and not just the upstream instrumentation, check the resource attributes of the exported data:
 
 1. Open **Discover**.
@@ -232,6 +242,11 @@ To confirm that the {{edot}} plugin is loaded and not just the upstream instrume
    | LIMIT 5
    ```
 
+   :::{image} images/iis-otel-demo-discover-distro-name.png
+   :alt: Discover in ES|QL mode showing elastic in the telemetry.distro.name column
+   :screenshot:
+   :::
+
 `resource.attributes.telemetry.distro.name` is `elastic` when the plugin is loaded, and `opentelemetry-dotnet-instrumentation` when it isn't. Refer to [Verify that EDOT .NET is loaded](/reference/edot-dotnet/setup/zero-code-manual.md#verify-that-edot-net-is-loaded).
 
 ## Step 8: Find the slow and failing checkouts
@@ -239,9 +254,29 @@ To confirm that the {{edot}} plugin is loaded and not just the upstream instrume
 Open the `iis-otel-demo` service and look at the checkout requests.
 
 1. On the **Transactions** tab, select the `POST Orders/Checkout` transaction. The failed transaction rate is a few percent, and the average latency is low because most checkouts are fast.
+
+   :::{image} images/iis-otel-demo-transactions.png
+   :alt: The Transactions list with the five transaction names
+   :screenshot:
+   :::
 2. In the **Latency distribution** chart, click and drag across the bars on the far right (the slowest requests, around three seconds). A **Selection** chip with the duration range appears at the top right of the chart, and the **Trace sample** panel below it updates to show only those requests. The waterfall shows the incoming `POST Orders/Checkout` request, the custom `ProcessCheckout` span, the outgoing HTTP call, and the inventory request that handles it. The inventory request takes almost all of the time. Select the outgoing `GET` span to see its URL, which ends with `SKU-4242`. Use the arrows next to **Trace sample** to move between the samples in the selection.
+
+   :::{image} images/iis-otel-demo-slow-trace.png
+   :alt: The Latency distribution with the slowest requests selected and a trace of about 3 seconds
+   :screenshot:
+   :::
 3. Go back to the service and open the **Errors** tab. The **Errors from logs** section lists an `InvalidOperationException` with the message `Stock record missing for SKU-0000`, one row for each failed checkout. Kibana notes that these are OpenTelemetry exception logs, so they aren't grouped as APM errors.
+
+   :::{image} images/iis-otel-demo-errors.png
+   :alt: The Errors tab listing InvalidOperationException under Errors from logs
+   :screenshot:
+   :::
 4. To open a failed checkout, go back to the **Latency distribution** chart. The red bars are failed transactions. Click and drag across a bar that has red in it, for example around 30 ms. In the **Trace sample** panel, use the arrows to find a sample with a `500 Internal Server Error` status and a red `1 Error` badge. The waterfall marks the failed spans with a `failure` badge. The failed inventory request, `GET api/inventory/{sku}`, has a **View error** link.
+
+   :::{image} images/iis-otel-demo-failed-trace.png
+   :alt: A failed checkout trace with a 500 status, a 1 Error badge and a View error link
+   :screenshot:
+   :::
 
 You found two problems without touching the application: the inventory lookup for `SKU-4242` is slow, and the one for `SKU-0000` throws. The custom `ProcessCheckout` span and the `demo.checkouts` counter from the application's own `ActivitySource` and `Meter` appear next to the data that the profiler collected.
 
