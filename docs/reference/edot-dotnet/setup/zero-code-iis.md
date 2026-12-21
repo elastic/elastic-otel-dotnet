@@ -71,7 +71,7 @@ If nothing is printed, the Hosting Bundle was installed before IIS or did not in
 ## Step 2: Run Elastic Agent in OTel mode
 
 1. Download the Windows zip from [Download Elastic Agent](elastic-agent://reference/edot-collector/download.md) and extract it to `C:\elastic-agent`. The zip creates a subfolder named after the version, for example `C:\elastic-agent\elastic-agent-9.6.0-windows-x86_64`.
-2. Get your Managed OTLP endpoint and an API key by following [Find your endpoint and create an API key](docs-content://solutions/observability/get-started/opentelemetry/quickstart/ech/hosts_vms.md#manual-installation). The endpoint must include a port, for example `https://my-deployment.ingest.us-east-1.aws.elastic.cloud:443`. Without the port, Elastic Agent refuses to start with `missing port in address`.
+2. Get your [Managed OTLP endpoint](docs-content://reference/managed-inputs/managed-otlp-endpoint.md) and an API key by following [Find your endpoint and create an API key](docs-content://solutions/observability/get-started/opentelemetry/quickstart/ech/hosts_vms.md#manual-installation). The sample configuration sends data with the OTLP gRPC exporter, whose [`endpoint` setting](https://github.com/open-telemetry/opentelemetry-collector/blob/main/exporter/otlpexporter/README.md) takes the form `host:port`. If the endpoint you copied has no port, add `:443`, for example `https://my-deployment.ingest.us-east-1.aws.elastic.cloud:443`. Without a port, Elastic Agent refuses to start with `missing port in address`.
 3. Open PowerShell in the extracted folder and create `otel.yml`. Set your own values on the first two lines. The script stops if they still hold the placeholders or if the endpoint has no port:
 
    ```powershell
