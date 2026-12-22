@@ -518,7 +518,7 @@ internal static class SignalBuilder
 			newlyConfiguredComponents = components;
 		}
 
-		// The one header capture registration site for both installs: the NuGet builder extensions and the profiler plugin
+		// The one HTTP server capture registration site for both installs: the NuGet builder extensions and the profiler plugin
 		// (through AddElasticProcessorsCore) all configure their TracerProviderBuilder here. Registration subscribes to
 		// DiagnosticListener.AllListeners, which invokes callbacks while holding a runtime-wide listener lock, so it must
 		// happen after the builder lock is released. Otherwise a listener being created concurrently with another

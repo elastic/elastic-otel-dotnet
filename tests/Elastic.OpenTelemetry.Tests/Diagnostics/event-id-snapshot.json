@@ -383,6 +383,26 @@
     {
       "eventId": 248,
       "eventName": "HttpServerCaptureAsteriskIsLiteral"
+    },
+    {
+      "eventId": 250,
+      "eventName": "HttpServerBodyCaptureConfigured"
+    },
+    {
+      "eventId": 251,
+      "eventName": "HttpServerBodyCaptureInvalidSetting"
+    },
+    {
+      "eventId": 252,
+      "eventName": "HttpServerBodyCaptureInvalidMediaType"
+    },
+    {
+      "eventId": 253,
+      "eventName": "HttpServerBodyCaptureSkipped"
+    },
+    {
+      "eventId": 254,
+      "eventName": "HttpServerBodyCaptureFormMediaType"
     }
   ]
 }

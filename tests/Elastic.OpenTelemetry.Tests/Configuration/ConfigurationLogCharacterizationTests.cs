@@ -35,7 +35,11 @@ public class ConfigurationLogCharacterizationTests
 			"Debug|Configured value for ResourceAttributes: '<null>' from [Default]",
 			"Debug|Configured value for ServiceName: '<null>' from [Default]",
 			"Debug|Configured value for HttpServer:CaptureRequestHeaders: '<null>' from [Default]",
-			"Debug|Configured value for HttpServer:CaptureResponseHeaders: '<null>' from [Default]");
+			"Debug|Configured value for HttpServer:CaptureResponseHeaders: '<null>' from [Default]",
+			"Debug|Configured value for CaptureBody:Enabled: 'False' from [Default]",
+			"Debug|Configured value for CaptureBody:Scopes: '[http.server.request]' from [Default]",
+			"Debug|Configured value for CaptureBody:MaxSize: '1024' from [Default]",
+			"Debug|Configured value for CaptureBody:HttpMediaTypes: '[text/*, */json, *+json, */xml, *+xml, */yaml, *+yaml]' from [Default]");
 	}
 
 	[Fact]
@@ -54,6 +58,10 @@ public class ConfigurationLogCharacterizationTests
 			{ OTEL_SERVICE_NAME, "explicit" },
 			{ ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS, "X-Request-Id, Accept" },
 			{ ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS, "Content-Type" },
+			{ ELASTIC_OTEL_CAPTURE_BODY_ENABLED, "TRUE" },
+			{ ELASTIC_OTEL_CAPTURE_BODY_SCOPES, "http.server.*" },
+			{ ELASTIC_OTEL_CAPTURE_BODY_MAX_SIZE, "2048" },
+			{ ELASTIC_OTEL_CAPTURE_BODY_HTTP_MEDIA_TYPES, "Application/JSON, text/*" },
 			{ OTEL_DOTNET_AUTO_METRICS_INSTRUMENTATION_ENABLED, "false" },
 			{ "OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_ENABLED", "false" },
 			{ "OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED", "true" },
@@ -76,7 +84,11 @@ public class ConfigurationLogCharacterizationTests
 			"Information|Configured value for ResourceAttributes: 'service.name=svc,service.version=1.2.3' from [Environment]",
 			"Information|Configured value for ServiceName: 'explicit' from [Environment]",
 			"Information|Configured value for HttpServer:CaptureRequestHeaders: '[x-request-id, accept]' from [Environment]",
-			"Information|Configured value for HttpServer:CaptureResponseHeaders: '[content-type]' from [Environment]");
+			"Information|Configured value for HttpServer:CaptureResponseHeaders: '[content-type]' from [Environment]",
+			"Information|Configured value for CaptureBody:Enabled: 'True' from [Environment]",
+			"Information|Configured value for CaptureBody:Scopes: '[http.server.*]' from [Environment]",
+			"Information|Configured value for CaptureBody:MaxSize: '2048' from [Environment]",
+			"Information|Configured value for CaptureBody:HttpMediaTypes: '[application/json, text/*]' from [Environment]");
 	}
 
 	[Fact]
@@ -99,7 +111,11 @@ public class ConfigurationLogCharacterizationTests
 			"Information|Configured value for ResourceAttributes: 'service.name=cfg-svc' from [IConfiguration]",
 			"Information|Configured value for ServiceName: 'cfg-explicit' from [IConfiguration]",
 			"Debug|Configured value for HttpServer:CaptureRequestHeaders: '<null>' from [Default]",
-			"Debug|Configured value for HttpServer:CaptureResponseHeaders: '<null>' from [Default]");
+			"Debug|Configured value for HttpServer:CaptureResponseHeaders: '<null>' from [Default]",
+			"Debug|Configured value for CaptureBody:Enabled: 'False' from [Default]",
+			"Debug|Configured value for CaptureBody:Scopes: '[http.server.request]' from [Default]",
+			"Debug|Configured value for CaptureBody:MaxSize: '1024' from [Default]",
+			"Debug|Configured value for CaptureBody:HttpMediaTypes: '[text/*, */json, *+json, */xml, *+xml, */yaml, *+yaml]' from [Default]");
 	}
 
 	[Theory]
@@ -180,7 +196,11 @@ public class ConfigurationLogCharacterizationTests
 			"Information|Configured value for ResourceAttributes: 'from=property' from [Property]",
 			"Information|Configured value for ServiceName: 'cfg-explicit' from [IConfiguration]",
 			"Debug|Configured value for HttpServer:CaptureRequestHeaders: '<null>' from [Default]",
-			"Debug|Configured value for HttpServer:CaptureResponseHeaders: '<null>' from [Default]");
+			"Debug|Configured value for HttpServer:CaptureResponseHeaders: '<null>' from [Default]",
+			"Debug|Configured value for CaptureBody:Enabled: 'False' from [Default]",
+			"Debug|Configured value for CaptureBody:Scopes: '[http.server.request]' from [Default]",
+			"Debug|Configured value for CaptureBody:MaxSize: '1024' from [Default]",
+			"Debug|Configured value for CaptureBody:HttpMediaTypes: '[text/*, */json, *+json, */xml, *+xml, */yaml, *+yaml]' from [Default]");
 	}
 
 	[Fact]

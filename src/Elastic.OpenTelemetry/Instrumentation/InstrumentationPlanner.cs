@@ -52,15 +52,15 @@ internal static class InstrumentationPlanner
 				plan.Add(new(InstrumentationStepKind.AddAspNetTraceInstrumentation));
 		}
 
-		// Header capture also applies to manually registered ASP.NET and ASP.NET Core instrumentation, so it does not depend
-		// on scanning, nor on dynamic code: on Native AOT the application registers the instrumentation itself.
+		// Header and request body capture also apply to manually registered ASP.NET and ASP.NET Core instrumentation, so they
+		// do not depend on scanning, nor on dynamic code: on Native AOT the application registers the instrumentation itself.
 		switch (facts.TargetFramework)
 		{
 			case TargetFrameworkFamily.NetFramework:
-				plan.Add(new(InstrumentationStepKind.ConfigureAspNetHeaderCapture));
+				plan.Add(new(InstrumentationStepKind.ConfigureAspNetHttpCapture));
 				break;
 			case TargetFrameworkFamily.Net:
-				plan.Add(new(InstrumentationStepKind.ConfigureAspNetCoreHeaderCapture));
+				plan.Add(new(InstrumentationStepKind.ConfigureAspNetCoreHttpCapture));
 				break;
 		}
 

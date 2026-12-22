@@ -84,4 +84,9 @@ internal static class ListValueParser
 
 		return entries?.ToArray() ?? [];
 	}
+
+	/// <summary>
+	/// Formats entries as one comma-separated value, for diagnostics.
+	/// </summary>
+	internal static string Format(string[] entries) => string.Join(", ", entries);
 }

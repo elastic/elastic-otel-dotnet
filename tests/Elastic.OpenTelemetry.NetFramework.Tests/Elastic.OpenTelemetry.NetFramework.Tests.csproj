@@ -22,6 +22,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Cross-EDOT conformance cases and the model of the body capture examples, shared by the modern and .NET Framework test projects. -->
+    <None Include="..\Conformance\CrossEdot\*.json" LinkBase="Conformance\CrossEdot" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Conformance\*.cs" LinkBase="Conformance" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
     <!-- Both assemblies compile the Core sources, so the plugin's public types are only reachable through the alias. -->
     <ProjectReference Include="..\..\src\Elastic.OpenTelemetry.AutoInstrumentation\Elastic.OpenTelemetry.AutoInstrumentation.csproj" Aliases="AutoInstrumentation" />

@@ -107,6 +107,7 @@ internal sealed class CaptureTestHost : IAsyncDisposable
 	/// <param name="configureServices">Service registrations made before EDOT's.</param>
 	/// <param name="configuration">Host configuration values, such as contrib's experimental settings.</param>
 	/// <param name="skipInstrumentationAssemblyScanning">Passed to the EDOT options.</param>
+	/// <param name="captureBody">The EDOT request body capture options.</param>
 	/// <param name="buildTracerProviderBeforeStart">
 	/// Builds the tracer provider, and so subscribes the contrib ASP.NET Core instrumentation, before the host creates
 	/// its "Microsoft.AspNetCore" listener. The listener then calls EDOT's observer before contrib's. By default the
@@ -120,7 +121,8 @@ internal sealed class CaptureTestHost : IAsyncDisposable
 		Action<IServiceCollection>? configureServices = null,
 		IReadOnlyDictionary<string, string?>? configuration = null,
 		bool? skipInstrumentationAssemblyScanning = null,
-		bool buildTracerProviderBeforeStart = false)
+		bool buildTracerProviderBeforeStart = false,
+		CaptureBodyOptions? captureBody = null)
 	{
 		var exported = new SynchronizedActivityCollection();
 
@@ -139,7 +141,8 @@ internal sealed class CaptureTestHost : IAsyncDisposable
 				SkipOtlpExporter = true,
 				AdditionalLogger = logger,
 				HttpServer = httpServer,
-				SkipInstrumentationAssemblyScanning = skipInstrumentationAssemblyScanning
+				SkipInstrumentationAssemblyScanning = skipInstrumentationAssemblyScanning,
+				CaptureBody = captureBody ?? new()
 			})
 			.WithTracing(t =>
 			{

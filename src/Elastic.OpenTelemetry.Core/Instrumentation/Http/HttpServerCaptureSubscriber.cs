@@ -9,12 +9,12 @@ using Microsoft.Extensions.Logging;
 namespace Elastic.OpenTelemetry.Instrumentation.Http;
 
 /// <summary>
-/// Discovers the ASP.NET Core hosting diagnostic listener and attaches the header-capture observer to it.
+/// Discovers the ASP.NET Core hosting diagnostic listener and attaches the HTTP server header and request body capture observer to it.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This type is framework-free so it can be constructed by every build. ASP.NET Core is reached only by
-/// <c>AspNetCoreHttpCaptureObserver</c>, through unsafe accessors, and the observer is constructed here after the
+/// This type is framework-free so it can be constructed by every build. ASP.NET Core is reached only through
+/// <c>AspNetCoreAccessors</c>, from callbacks of the <c>AspNetCoreHttpCaptureObserver</c> constructed here after the
 /// hosting listener appears, so non-web applications never load ASP.NET Core assemblies.
 /// </para>
 /// <para>
@@ -24,7 +24,7 @@ namespace Elastic.OpenTelemetry.Instrumentation.Http;
 /// observers under its own global lock.
 /// </para>
 /// </remarks>
-internal sealed class HttpServerCaptureSubscriber : IObserver<DiagnosticListener>, IDisposable
+internal sealed class HttpServerCaptureSubscriber : IObserver<DiagnosticListener>, IHttpCaptureDiagnostics, IDisposable
 {
 	internal const string AspNetCoreListenerName = "Microsoft.AspNetCore";
 
@@ -36,7 +36,10 @@ internal sealed class HttpServerCaptureSubscriber : IObserver<DiagnosticListener
 	private IDisposable? _allListenersSubscription;
 	private List<IDisposable>? _listenerSubscriptions = [];
 	private int _failureLogged;
+#if NET
 	private int _unexpectedPayloadLogged;
+#endif
+	private int _bodyCaptureUnavailableLogged;
 
 	internal HttpServerCaptureSubscriber(HttpServerCaptureRegistration registration, ILogger logger)
 	{
@@ -149,7 +152,7 @@ internal sealed class HttpServerCaptureSubscriber : IObserver<DiagnosticListener
 	/// Logs the first EDOT capture or discovery failure for this subscriber; later failures are suppressed.
 	/// Never throws.
 	/// </summary>
-	internal void ReportFailure(Exception exception)
+	public void ReportFailure(Exception exception)
 	{
 		if (Interlocked.Exchange(ref _failureLogged, 1) != 0)
 			return;
@@ -165,29 +168,77 @@ internal sealed class HttpServerCaptureSubscriber : IObserver<DiagnosticListener
 	}
 
 	/// <summary>
-	/// <c>true</c> once an unexpected event payload has been reported, after which
-	/// <see cref="ReportUnexpectedPayload"/> does nothing.
+	/// Reports, once, that request body capture cannot run because an ASP.NET Core member it needs did not bind. Header
+	/// capture is unaffected.
 	/// </summary>
-	internal bool HasReportedUnexpectedPayload => Volatile.Read(ref _unexpectedPayloadLogged) != 0;
-
-	/// <summary>
-	/// Logs, at debug level and once for this subscriber, that a hosting event carried a payload capture cannot use.
-	/// Never throws.
-	/// </summary>
-	internal void ReportUnexpectedPayload(string payloadType, string expectedType)
+	public void ReportBodyCaptureUnavailable(Exception exception)
 	{
-		if (Interlocked.Exchange(ref _unexpectedPayloadLogged, 1) != 0)
+		if (Interlocked.Exchange(ref _bodyCaptureUnavailableLogged, 1) != 0)
 			return;
 
 		try
 		{
-			_logger.LogHttpServerCaptureUnexpectedPayload(payloadType, expectedType);
+			_logger.LogHttpServerCaptureHandlerFailed(exception);
 		}
 		catch
 		{
 			// Logging must never let an exception escape into hosting.
 		}
 	}
+
+	/// <summary>
+	/// Logs why a request body was not captured, when Debug logging is enabled.
+	/// </summary>
+	public void LogBodyCaptureSkipped(RequestBodyCaptureSkipReason reason)
+	{
+		try
+		{
+			if (_logger.IsEnabled(LogLevel.Debug))
+				_logger.LogHttpServerBodyCaptureSkipped(reason);
+		}
+		catch
+		{
+			// Logging must never let an exception escape into hosting.
+		}
+	}
+
+#if NET
+	/// <summary>
+	/// Reports, once per cause, that a hosting event carried a payload capture cannot use. Hosting always supplies an
+	/// <c>HttpContext</c>, so this means capture is not working, and is reported instead of dropping every request
+	/// silently. Never throws.
+	/// </summary>
+	internal void ReportUnusablePayload(object? payload)
+	{
+		// ASP.NET Core could not be bound: its HttpContext type did not resolve, or a member failed to bind.
+		if (payload is not null && !AspNetCoreAccessors.IsAvailable)
+		{
+			if (!HasReportedFailure)
+			{
+				ReportFailure(AspNetCoreAccessors.BindingFailure ?? new InvalidOperationException(
+					$"HTTP capture is unavailable: '{AspNetCoreAccessors.HttpContextTypeName}' could not be resolved."));
+			}
+
+			return;
+		}
+
+		// Otherwise the payload itself is the problem: it is null, or another type such as the HttpContext of a second
+		// copy of ASP.NET Core loaded into another assembly load context.
+		if (Interlocked.Exchange(ref _unexpectedPayloadLogged, 1) != 0)
+			return;
+
+		try
+		{
+			_logger.LogHttpServerCaptureUnexpectedPayload(
+				payload?.GetType().AssemblyQualifiedName ?? "null",
+				AspNetCoreAccessors.ResolvedHttpContextTypeName);
+		}
+		catch
+		{
+			// Logging must never let an exception escape into hosting.
+		}
+	}
+#endif
 
 	/// <summary>
 	/// Marks the subscriber disposed and releases its subscriptions, discovery first. Callbacks already running may

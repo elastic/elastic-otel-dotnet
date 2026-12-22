@@ -7,7 +7,6 @@ using Elastic.OpenTelemetry.Diagnostics;
 using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using static Elastic.OpenTelemetry.Configuration.Parsers.SharedParsers;
 
 namespace Elastic.OpenTelemetry.Configuration.Parsers;
 
@@ -43,7 +42,15 @@ internal class ConfigurationParser
 	/// Reads a header-name list as an array or comma-separated scalar, preferring the array when both exist.
 	/// Returns <see langword="null"/> for an unset value or empty array.
 	/// </summary>
-	internal static string[]? ReadHeaderNameList(IConfiguration configuration, string configurationKey, string settingKey, ICollection<ConfigParsingDiagnostic>? diagnostics)
+	internal static string[]? ReadHeaderNameList(IConfiguration configuration, string configurationKey, string settingKey, ICollection<ConfigParsingDiagnostic>? diagnostics) =>
+		ReadList(configuration, configurationKey, entries => HeaderNameNormalizer.Normalize(entries, settingKey, ConfigSource.IConfiguration, diagnostics));
+
+	/// <summary>
+	/// Reads a list as an array section or a comma-separated scalar, preferring the array when both exist, and applies
+	/// <paramref name="normalize"/> to its entries. An empty JSON array is indistinguishable from an unset or empty
+	/// scalar and returns <see langword="null"/>; a comma-only scalar sets an explicit empty list.
+	/// </summary>
+	internal static string[]? ReadList(IConfiguration configuration, string configurationKey, Func<string[], string[]> normalize)
 	{
 		var section = configuration.GetSection(configurationKey);
 
@@ -51,9 +58,10 @@ internal class ConfigurationParser
 		foreach (var child in section.GetChildren())
 			(childValues ??= []).Add(child.Value);
 
-		return childValues is not null
-			? HeaderNameNormalizer.Normalize(childValues, settingKey, ConfigSource.IConfiguration, diagnostics)
-			: HeaderNameListParser(section.Value, settingKey, ConfigSource.IConfiguration, diagnostics);
+		if (childValues is not null)
+			return normalize(ListValueParser.ParseList(childValues));
+
+		return ListValueParser.ParseCommaSeparated(section.Value) is { } entries ? normalize(entries) : null;
 	}
 
 	/// <summary>

@@ -110,7 +110,23 @@ public partial class ConfigSettingsConformanceTests
 				Assert.Equal(["x-response-id"], o.HttpServerCaptureResponseHeaders);
 			},
 			"ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS", Section + "HttpServer:CaptureResponseHeaders", "X-Response-Id", "[x-response-id]",
-			() => new ElasticOpenTelemetryOptions { HttpServer = new HttpServerOptions { CaptureResponseHeaders = ["X-Response-Id"] } })
+			() => new ElasticOpenTelemetryOptions { HttpServer = new HttpServerOptions { CaptureResponseHeaders = ["X-Response-Id"] } }),
+
+		new("CaptureBody:Enabled", o => Assert.True(o.CaptureBodyEnabled),
+			"ELASTIC_OTEL_CAPTURE_BODY_ENABLED", Section + "CaptureBody:Enabled", "true", "True",
+			() => new ElasticOpenTelemetryOptions { CaptureBody = new CaptureBodyOptions { Enabled = true } }),
+
+		new("CaptureBody:Scopes", o => Assert.Equal(["http.*"], o.CaptureBodyScopes),
+			"ELASTIC_OTEL_CAPTURE_BODY_SCOPES", Section + "CaptureBody:Scopes", "http.*", "[http.*]",
+			() => new ElasticOpenTelemetryOptions { CaptureBody = new CaptureBodyOptions { Scopes = ["http.*"] } }),
+
+		new("CaptureBody:MaxSize", o => Assert.Equal(4096, o.CaptureBodyMaxSize),
+			"ELASTIC_OTEL_CAPTURE_BODY_MAX_SIZE", Section + "CaptureBody:MaxSize", "4096", "4096",
+			() => new ElasticOpenTelemetryOptions { CaptureBody = new CaptureBodyOptions { MaxSize = 4096 } }),
+
+		new("CaptureBody:HttpMediaTypes", o => Assert.Equal(["application/json"], o.CaptureBodyHttpMediaTypes),
+			"ELASTIC_OTEL_CAPTURE_BODY_HTTP_MEDIA_TYPES", Section + "CaptureBody:HttpMediaTypes", "Application/JSON", "[application/json]",
+			() => new ElasticOpenTelemetryOptions { CaptureBody = new CaptureBodyOptions { HttpMediaTypes = ["Application/JSON"] } })
 	];
 
 	public static TheoryData<string> DeclaredSettings()

@@ -8,23 +8,26 @@ using System.Diagnostics;
 namespace Elastic.OpenTelemetry.Instrumentation.Http;
 
 /// <summary>
-/// Captures configured request headers at the hosting Start event and response headers at the hosting Stop event
-/// onto the hosting (server) Activity of the request.
+/// Captures configured headers and the request body onto the hosting (server) Activity of the request: request headers
+/// at the hosting Start event, response headers and the body at the hosting Stop event.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This type names no ASP.NET Core type: the request and response headers are reached through
-/// <c>AspNetCoreAccessors</c>, so the assembly has no ASP.NET Core reference.
+/// This type names no ASP.NET Core type: the request and response are reached through <c>AspNetCoreAccessors</c>, so
+/// the assembly has no ASP.NET Core reference.
 /// </para>
 /// <para>
 /// When the contrib ASP.NET Core instrumentation replaces the hosting Activity, this observer captures onto the exported
-/// Activity for one direction only. The enrichers installed by <see cref="AspNetCoreHttpCapture"/> cover that case; this
-/// observer is the fallback when they are not installed.
+/// Activity at one end of the request only: request headers, or response headers and the body. The enrichers installed
+/// by <see cref="AspNetCoreHttpCapture"/> cover that case; this observer is the fallback when they are not installed.
 /// </para>
 /// <para>
 /// The predicate only controls whether hosting produces events. Other subscribers can cause events to be delivered
 /// while EDOT capture is disabled, so <see cref="OnNext"/> checks the current settings and the Activity on every
-/// event. No per-request state is kept: Start and Stop are independent captures.
+/// event.
+/// </para>
+/// <para>
+/// Header and body capture are independent steps: a skip or failure in one never prevents the other.
 /// </para>
 /// </remarks>
 internal sealed class AspNetCoreHttpCaptureObserver(HttpServerCaptureSubscriber subscriber) : IObserver<KeyValuePair<string, object?>>
@@ -34,6 +37,7 @@ internal sealed class AspNetCoreHttpCaptureObserver(HttpServerCaptureSubscriber 
 	internal const string StopEventName = ActivityName + ".Stop";
 
 	private readonly HttpServerCaptureSubscriber _subscriber = subscriber;
+	private readonly AspNetCoreRequestBodyCapture _requestBodyCapture = new(subscriber.Registration, subscriber);
 
 	/// <summary>
 	/// Accepts the hosting Activity name and its Start and Stop events while capture is active and enabled.
@@ -52,46 +56,33 @@ internal sealed class AspNetCoreHttpCaptureObserver(HttpServerCaptureSubscriber 
 	/// <inheritdoc />
 	public void OnNext(KeyValuePair<string, object?> value)
 	{
-		try
+		bool isStart;
+		if (value.Key == StartEventName)
+			isStart = true;
+		else if (value.Key == StopEventName)
+			isStart = false;
+		else
+			return;
+
+		// One read of the settings serves both steps of this event.
+		var settings = _subscriber.Registration.TraceSettings.Current.HttpServerCapture;
+
+		if (isStart)
 		{
 			if (!_subscriber.IsCaptureActive)
 				return;
 
-			bool isStart;
-			if (value.Key == StartEventName)
-				isStart = true;
-			else if (value.Key == StopEventName)
-				isStart = false;
-			else
-				return;
-
-			// Cheapest checks first. Other subscribers can enable these events while this policy is disabled or captures
-			// only the other direction, and the request may be sampled out. None of those cases should pay for the
-			// payload type check or touch ASP.NET Core.
-			var settings = _subscriber.Registration.TraceSettings.Current.HttpServerCapture;
-			var capturedHeaders = isStart ? settings.RequestHeaders : settings.ResponseHeaders;
-			if (capturedHeaders.Length == 0)
-				return;
-
-			var activity = FindHostingActivity();
-			if (activity is null || !activity.IsAllDataRequested)
-				return;
-
-			// Accessors do not type-check their argument, so the payload is verified before any accessor is called.
-			var httpContext = value.Value;
-			if (!AspNetCoreAccessors.IsHttpContext(httpContext))
-			{
-				ReportUnusablePayload(httpContext);
-				return;
-			}
-
-			var headers = isStart ? AspNetCoreAccessors.RequestHeaders(httpContext) : AspNetCoreAccessors.ResponseHeaders(httpContext);
-
-			AspNetCoreHttpCapture.CaptureHeaders(activity, headers, capturedHeaders);
+			CaptureHeaders(isStart: true, settings, value.Value);
+			StartRequestBodyCapture(settings.RequestBody, value.Value);
 		}
-		catch (Exception ex)
+		else
 		{
-			_subscriber.ReportFailure(ex);
+			// The body step runs first and even when capture is no longer active, so state from an earlier Start is
+			// always cleaned up.
+			_requestBodyCapture.Complete(settings.RequestBody, _subscriber.IsCaptureActive, value.Value);
+
+			if (_subscriber.IsCaptureActive)
+				CaptureHeaders(isStart: false, settings, value.Value);
 		}
 	}
 
@@ -102,9 +93,9 @@ internal sealed class AspNetCoreHttpCaptureObserver(HttpServerCaptureSubscriber 
 	/// Hosting raises both events while its own Activity is current, with one exception: a component that starts an
 	/// Activity during the request and never stops it (a middleware that is not async leaves its Activity current for
 	/// its caller) is still current at the Stop event. The hosting Activity is then an ancestor. When the chain holds
-	/// no hosting Activity nothing is captured, so headers are never written to an unrelated span.
+	/// no hosting Activity nothing is captured, so headers and bodies are never written to an unrelated span.
 	/// </remarks>
-	private static Activity? FindHostingActivity()
+	internal static Activity? FindHostingActivity()
 	{
 		for (var activity = Activity.Current; activity is not null; activity = activity.Parent)
 		{
@@ -115,31 +106,61 @@ internal sealed class AspNetCoreHttpCaptureObserver(HttpServerCaptureSubscriber 
 		return null;
 	}
 
-	/// <summary>
-	/// Hosting always supplies an <c>HttpContext</c> with these events, so a payload the accessors cannot use means
-	/// capture is not working. Each cause is reported once instead of dropping every request silently.
-	/// </summary>
-	private void ReportUnusablePayload(object? payload)
+	private void StartRequestBodyCapture(RequestBodyCaptureSettings settings, object? httpContext)
 	{
-		// ASP.NET Core could not be bound: its HttpContext type did not resolve, or a member failed to bind.
-		if (payload is not null && !AspNetCoreAccessors.IsAvailable)
+		try
 		{
-			if (!_subscriber.HasReportedFailure)
+			// Cheapest checks first, as for headers.
+			if (!settings.CapturesHttpServerRequests)
+				return;
+
+			var activity = FindHostingActivity();
+			if (activity is null || !activity.IsAllDataRequested)
+				return;
+
+			if (!AspNetCoreAccessors.IsHttpContext(httpContext))
 			{
-				_subscriber.ReportFailure(AspNetCoreAccessors.BindingFailure ?? new InvalidOperationException(
-					$"HTTP capture is unavailable: '{AspNetCoreAccessors.HttpContextTypeName}' could not be resolved."));
+				_subscriber.ReportUnusablePayload(httpContext);
+				return;
 			}
 
-			return;
+			_requestBodyCapture.Start(settings, activity, httpContext);
 		}
-
-		// Otherwise the payload itself is the problem: it is null, or another type such as the HttpContext of a second
-		// copy of ASP.NET Core loaded into another assembly load context.
-		if (!_subscriber.HasReportedUnexpectedPayload)
+		catch (Exception ex)
 		{
-			_subscriber.ReportUnexpectedPayload(
-				payload?.GetType().AssemblyQualifiedName ?? "null",
-				AspNetCoreAccessors.ResolvedHttpContextTypeName);
+			_subscriber.ReportFailure(ex);
+		}
+	}
+
+	private void CaptureHeaders(bool isStart, HttpServerCaptureSettings settings, object? httpContext)
+	{
+		try
+		{
+			// Cheapest checks first. Other subscribers can enable these events while this policy captures only the other
+			// direction, and the request may be sampled out. None of those cases should pay for the payload type check or
+			// touch ASP.NET Core.
+			var capturedHeaders = isStart ? settings.RequestHeaders : settings.ResponseHeaders;
+			if (capturedHeaders.Length == 0)
+				return;
+
+			var activity = FindHostingActivity();
+			if (activity is null || !activity.IsAllDataRequested)
+				return;
+
+			// Accessors do not type-check their argument, so the payload is verified before any accessor is called.
+			if (!AspNetCoreAccessors.IsHttpContext(httpContext))
+			{
+				_subscriber.ReportUnusablePayload(httpContext);
+				return;
+			}
+
+			var headers = isStart ? AspNetCoreAccessors.RequestHeaders(httpContext) : AspNetCoreAccessors.ResponseHeaders(httpContext);
+
+			AspNetCoreHttpCapture.CaptureHeaders(activity, headers, capturedHeaders);
+		}
+		catch (Exception ex)
+		{
+			_subscriber.ReportFailure(ex);
 		}
 	}
 

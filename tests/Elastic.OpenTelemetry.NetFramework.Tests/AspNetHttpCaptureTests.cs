@@ -48,7 +48,7 @@ public class AspNetHttpCaptureTests
 		HttpServerCaptureRegistration registration,
 		Action<Activity, HttpResponseBase>? prior = null,
 		bool integrated = true) =>
-		AspNetHttpCapture.CreateResponseEnricher(registration, _logger, prior, () => integrated);
+		AspNetHttpCapture.CreateResponseEnricher(registration, _logger, prior, () => integrated, () => null);
 
 	private static string[] TagArray(Activity activity, string key) => Assert.IsType<string[]>(activity.GetTagItem(key));
 

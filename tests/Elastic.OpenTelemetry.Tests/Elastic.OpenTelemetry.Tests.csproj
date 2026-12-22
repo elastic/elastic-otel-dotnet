@@ -16,6 +16,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Cross-EDOT conformance cases and the model of the body capture examples, shared by the modern and .NET Framework test projects. -->
+    <None Include="..\Conformance\CrossEdot\*.json" LinkBase="Conformance\CrossEdot" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\Conformance\*.cs" LinkBase="Conformance" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Elastic.OpenTelemetry\Elastic.OpenTelemetry.csproj" />
     <ProjectReference Include="..\..\test-applications\WebApi\WebApi.csproj" />
   </ItemGroup>

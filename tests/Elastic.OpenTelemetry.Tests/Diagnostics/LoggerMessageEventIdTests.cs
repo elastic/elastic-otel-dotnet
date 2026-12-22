@@ -41,7 +41,7 @@ public class LoggerMessageEventIdTests
 			duplicates.Count == 0,
 			$"Duplicate LoggerMessage EventIds found: {string.Join(", ", duplicates)}. " +
 			$"Each EventId must be unique across all LoggerMessages classes " +
-			$"(Core Diagnostics: 1-70, Core Configuration: 100-149, ALC: 150-159, OpAmp: 200-229, HTTP capture: 230-249, with 240-244 reserved for body capture).");
+			$"(Core Diagnostics: 1-70, Core Configuration: 100-149, ALC: 150-159, OpAmp: 200-229, HTTP capture: 230-259, with 250-254 for request body capture).");
 	}
 
 	[Fact]

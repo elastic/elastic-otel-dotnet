@@ -103,6 +103,13 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 		}
 	}
 
+	/// <summary>
+	/// Headers and the request body are captured on trimmed and native AOT web applications, on the hosting span and on
+	/// the new root span the contrib ASP.NET Core instrumentation creates in its place. Capture binds to ASP.NET Core by
+	/// name on both paths: the hosting events and the enrichers EDOT chains onto the contrib options. The application
+	/// registers the contrib instrumentation itself, so the hosting observer runs after contrib's, and only the enrichers
+	/// can capture the response headers and the body onto a replacement.
+	/// </summary>
 	[Trait("Category", "AotCompatibility")]
 	[Theory]
 	[InlineData(true, "net10.0", false)]
@@ -113,46 +120,87 @@ public class NuGetConsumerAotTests(PackedElasticOpenTelemetryFixture fixture, IT
 	[InlineData(true, "net11.0", true)]
 	[InlineData(false, "net11.0", false)]
 	[InlineData(false, "net11.0", true)]
-	public async Task PackedWebConsumer_CapturesHeaders_WhenTrimmedOrNativeAot(bool nativeAot, string targetFramework, bool replaceActivity)
+	public async Task PackedWebConsumer_CapturesHeadersAndRequestBody_WhenTrimmedOrNativeAot(bool nativeAot, string targetFramework, bool replaceActivity)
 	{
 		const string projectName = "NuGetConsumer.WebApi.Net10";
 		var scratch = Path.Combine(Path.GetTempPath(), $"edot-web-consumer-{targetFramework}-{Guid.NewGuid():N}");
 		try
 		{
 			await PublishAsync(projectName, targetFramework, scratch, nativeAot ? PublishMode.NativeAot : PublishMode.Trimmed);
-			var publishDirectory = Path.Combine(scratch, "publish");
-			await using var app = ProcessRunner.Start(
-				Path.Combine(publishDirectory, projectName + TestPaths.ExecutableExtension),
-				publishDirectory,
-				new Dictionary<string, string>
-				{
-					["ELASTIC_OTEL_SKIP_OTLP_EXPORTER"] = "true",
-					["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id",
-					["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id",
-					["EDOT_TEST_HTTP_CAPTURE_REPLACEMENT"] = replaceActivity ? "true" : "false",
-					["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN"] = replaceActivity ? "true" : "false",
-				},
-				output);
+			var executable = Path.Combine(scratch, "publish", projectName + TestPaths.ExecutableExtension);
 
-			await app.WaitForExitAsync(TimeSpan.FromMinutes(2));
-			Assert.True(app.ExitCode == 0, app.Output);
-			Assert.Contains("APP_COMPLETE", app.Output);
-			var record = NativeAotCompatibilityTests.ServerSpanRecord(app.Output, "/headers");
+			var stdout = await RunWebConsumerAsync(executable, replaceActivity, new()
+			{
+				["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id",
+				["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id",
+				["ELASTIC_OTEL_CAPTURE_BODY_ENABLED"] = "true",
+			});
+
+			var record = NativeAotCompatibilityTests.ServerSpanRecord(stdout, "/headers");
 			Assert.NotNull(record);
 			NativeAotCompatibilityTests.AssertTag(record, "http.request.header.x-request-id", "request-id");
 			NativeAotCompatibilityTests.AssertTag(record, "http.response.header.x-response-id", "response-id");
+
+			var bodyRecord = NativeAotCompatibilityTests.ServerSpanRecord(stdout, "/body");
+			Assert.NotNull(bodyRecord);
+			AssertBody(bodyRecord);
+
 			if (replaceActivity)
 			{
-				Assert.Contains("HOSTING_ACTIVITY_REPLACED=True", app.Output);
-				Assert.Contains("0af7651916cd43dd8448eb211c80319c b7ad6b7169203331", record);
-				Assert.Contains("USER_REQUEST_ENRICHER_CALLS=2", app.Output);
-				Assert.Contains("USER_RESPONSE_ENRICHER_CALLS=2", app.Output);
+				Assert.Contains("HEADERS_HOSTING_ACTIVITY_REPLACED=True", stdout);
+				Assert.Contains("BODY_HOSTING_ACTIVITY_REPLACED=True", stdout);
+				Assert.Contains(ReplacedParentLink, record);
+				Assert.Contains(ReplacedParentLink, bodyRecord);
+
+				// The application's own enrichers, two entries each, still run for both requests.
+				Assert.Contains("USER_REQUEST_ENRICHER_CALLS=4", stdout);
+				Assert.Contains("USER_RESPONSE_ENRICHER_CALLS=4", stdout);
 			}
+
+			// The same application with only body capture configured: the enrichers are installed for the body alone.
+			var bodyOnlyOutput = await RunWebConsumerAsync(executable, replaceActivity, new()
+			{
+				["ELASTIC_OTEL_CAPTURE_BODY_ENABLED"] = "true",
+			});
+
+			var bodyOnlyRecord = NativeAotCompatibilityTests.ServerSpanRecord(bodyOnlyOutput, "/body");
+			Assert.NotNull(bodyOnlyRecord);
+			AssertBody(bodyOnlyRecord);
+			if (replaceActivity)
+				Assert.Contains(ReplacedParentLink, bodyOnlyRecord);
+
+			var headersOnlyRecord = NativeAotCompatibilityTests.ServerSpanRecord(bodyOnlyOutput, "/headers");
+			Assert.NotNull(headersOnlyRecord);
+			Assert.DoesNotContain("http.request.header.", headersOnlyRecord);
+			Assert.DoesNotContain("http.response.header.", headersOnlyRecord);
 		}
 		finally
 		{
 			TestPaths.TryDeleteDirectory(scratch);
 		}
+	}
+
+	// The console exporter lists the request's W3C parent as a link of contrib's new root span.
+	private const string ReplacedParentLink = "0af7651916cd43dd8448eb211c80319c b7ad6b7169203331";
+
+	private static void AssertBody(string record) =>
+		Assert.Contains("http.request.body.content: {\"name\":\"edot\"}", record.Split('\n'));
+
+	private async Task<string> RunWebConsumerAsync(string executable, bool replaceActivity, Dictionary<string, string> captureSettings)
+	{
+		var environment = new Dictionary<string, string>(captureSettings)
+		{
+			["ELASTIC_OTEL_SKIP_OTLP_EXPORTER"] = "true",
+			["EDOT_TEST_HTTP_CAPTURE_REPLACEMENT"] = replaceActivity ? "true" : "false",
+			["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN"] = replaceActivity ? "true" : "false",
+		};
+
+		await using var app = ProcessRunner.Start(executable, Path.GetDirectoryName(executable)!, environment, output);
+
+		await app.WaitForExitAsync(TimeSpan.FromMinutes(2));
+		Assert.True(app.ExitCode == 0, app.Output);
+		Assert.Contains("APP_COMPLETE", app.Output);
+		return app.Output;
 	}
 
 	// Assembly scanning registers contrib instrumentation the application references, so trimming the application must

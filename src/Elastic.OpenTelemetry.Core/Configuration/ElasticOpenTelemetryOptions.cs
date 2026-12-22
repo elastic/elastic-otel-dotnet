@@ -83,4 +83,7 @@ public class ElasticOpenTelemetryOptions
 
 	/// <inheritdoc cref="HttpServerOptions"/>
 	public HttpServerOptions HttpServer { get; init; } = new();
+
+	/// <inheritdoc cref="CaptureBodyOptions"/>
+	public CaptureBodyOptions CaptureBody { get; init; } = new();
 }

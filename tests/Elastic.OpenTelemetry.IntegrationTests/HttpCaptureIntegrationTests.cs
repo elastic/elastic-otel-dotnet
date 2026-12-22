@@ -79,7 +79,7 @@ internal static class ConsoleExporterOutput
 }
 
 /// <summary>
-/// HTTP header capture through the packed Elastic.OpenTelemetry NuGet package.
+/// HTTP header and request body capture through the packed Elastic.OpenTelemetry NuGet package.
 /// </summary>
 [Collection("NuGetPackage")]
 public class NuGetHttpCaptureTests(NuGetPackageFixture fixture)
@@ -87,7 +87,7 @@ public class NuGetHttpCaptureTests(NuGetPackageFixture fixture)
 	[Theory(Timeout = 60_000)]
 	[InlineData("net10.0")]
 	[InlineData("net11.0")]
-	public async Task NuGet_WebApp_CapturesConfiguredHeaders(string targetFramework)
+	public async Task NuGet_WebApp_CapturesConfiguredHeadersAndRequestBody(string targetFramework)
 	{
 		Assert.True(fixture.WebAppsReady, $"Web consumer not available.\n{fixture.WebAppsInitializationError}");
 
@@ -95,6 +95,7 @@ public class NuGetHttpCaptureTests(NuGetPackageFixture fixture)
 		{
 			["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id",
 			["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id",
+			["ELASTIC_OTEL_CAPTURE_BODY_ENABLED"] = "true",
 		};
 
 		await using var runner = new TestAppRunner(fixture.WebApps[targetFramework], envVars);
@@ -107,10 +108,14 @@ public class NuGetHttpCaptureTests(NuGetPackageFixture fixture)
 		Assert.Equal("[\"request-id\"]", tags["http.request.header.x-request-id"]);
 		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
 
+		var bodyTags = ConsoleExporterOutput.ServerSpanTags(runner.StandardOutput, "/body");
+		Assert.Equal("{\"name\":\"edot\"}", bodyTags["http.request.body.content"]);
+
 		Assert.NotNull(runner.EdotLogFilePath);
 		var analyzer = new EdotLogAnalyzer(runner.EdotLogFilePath);
 		analyzer.AssertNoErrors();
 		analyzer.AssertContainsEventId(230, "HttpServerCaptureConfigured");
+		analyzer.AssertContainsEventId(250, "HttpServerBodyCaptureConfigured");
 		analyzer.AssertContainsEventId(231, "HttpServerCaptureAttached");
 		analyzer.AssertDoesNotContainEventId(238, "HttpServerCaptureHandlerFailed");
 	}
@@ -151,7 +156,7 @@ public class NuGetHttpCaptureTests(NuGetPackageFixture fixture)
 }
 
 /// <summary>
-/// HTTP header capture through the profiler install (redistributable zip), including overlap with the upstream
+/// HTTP header and request body capture through the profiler install (redistributable zip), including overlap with the upstream
 /// auto-instrumentation's own header capture.
 /// </summary>
 [Collection("Redistributable")]
@@ -163,7 +168,7 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 	[Theory(Timeout = 90_000)]
 	[InlineData("net10.0")]
 	[InlineData("net11.0")]
-	public async Task AutoInstr_WebApp_CapturesConfiguredHeaders(string targetFramework)
+	public async Task AutoInstr_WebApp_CapturesConfiguredHeadersAndRequestBody(string targetFramework)
 	{
 		AssertFixtureReady();
 
@@ -172,6 +177,7 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		envVars["OTEL_SERVICE_NAME"] = "autoinstr-http-capture";
 		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id,X-Elastic-Only";
 		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id";
+		envVars["ELASTIC_OTEL_CAPTURE_BODY_ENABLED"] = "true";
 
 		await using var runner = new TestAppRunner(fixture.WebApps[targetFramework], envVars);
 		await runner.RunToCompletionAsync();
@@ -187,10 +193,14 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		Assert.Equal("[\"e1\",\"e2\"]", tags["http.request.header.x-elastic-only"]);
 		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
 
+		var bodyTags = ConsoleExporterOutput.ServerSpanTags(runner.StandardOutput, "/body");
+		Assert.Equal("{\"name\":\"edot\"}", bodyTags["http.request.body.content"]);
+
 		Assert.NotNull(runner.EdotLogFilePath);
 		var analyzer = new EdotLogAnalyzer(runner.EdotLogFilePath);
 		analyzer.AssertNoErrors();
 		analyzer.AssertContainsEventId(230, "HttpServerCaptureConfigured");
+		analyzer.AssertContainsEventId(250, "HttpServerBodyCaptureConfigured");
 		analyzer.AssertContainsEventId(231, "HttpServerCaptureAttached");
 		analyzer.AssertDoesNotContainEventId(238, "HttpServerCaptureHandlerFailed");
 	}
@@ -237,13 +247,13 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 	/// <summary>
 	/// With B3 propagation the contrib instrumentation replaces the hosting Activity with one parented on the B3 context,
 	/// and exports that one (https://github.com/elastic/elastic-otel-dotnet/issues/509). EDOT must capture both
-	/// directions on it, and the upstream auto-instrumentation's own header capture, an enricher EDOT's must chain after,
+	/// directions and the request body on it, and the upstream auto-instrumentation's own header capture, an enricher EDOT's must chain after,
 	/// must keep working.
 	/// </summary>
 	[Theory(Timeout = 90_000)]
 	[InlineData("net10.0")]
 	[InlineData("net11.0")]
-	public async Task AutoInstr_WebApp_B3Propagation_CapturesBothDirectionsOnTheReplacedActivity(string targetFramework)
+	public async Task AutoInstr_WebApp_B3Propagation_CapturesHeadersAndRequestBodyOnTheReplacedActivity(string targetFramework)
 	{
 		AssertFixtureReady();
 
@@ -255,6 +265,7 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		envVars["OTEL_DOTNET_AUTO_TRACES_ASPNETCORE_INSTRUMENTATION_CAPTURE_RESPONSE_HEADERS"] = "X-Shared-Response";
 		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id,X-Elastic-Only";
 		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id";
+		envVars["ELASTIC_OTEL_CAPTURE_BODY_ENABLED"] = "true";
 
 		await using var runner = new TestAppRunner(fixture.WebApps[targetFramework], envVars);
 		await runner.RunToCompletionAsync();
@@ -274,18 +285,23 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		Assert.Equal("[\"e1\",\"e2\"]", tags["http.request.header.x-elastic-only"]);
 		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
 
+		var (bodyTraceId, bodyTags) = ConsoleExporterOutput.ServerSpan(runner.StandardOutput, "/body");
+		Assert.Equal(B3TraceId, bodyTraceId);
+		Assert.Equal("{\"name\":\"edot\"}", bodyTags["http.request.body.content"]);
+
 		Assert.NotNull(runner.EdotLogFilePath);
 		new EdotLogAnalyzer(runner.EdotLogFilePath).AssertNoErrors();
 	}
 
 	/// <summary>
 	/// With the new-root setting the contrib instrumentation replaces the hosting Activity of a request that has a parent
-	/// with a new root, and exports that one (https://github.com/elastic/elastic-otel-dotnet/issues/509).
+	/// with a new root, and exports that one (https://github.com/elastic/elastic-otel-dotnet/issues/509). EDOT must capture
+	/// both directions and the request body on it.
 	/// </summary>
 	[Theory(Timeout = 90_000)]
 	[InlineData("net10.0")]
 	[InlineData("net11.0")]
-	public async Task AutoInstr_WebApp_NewRootSpan_CapturesBothDirectionsOnTheReplacedActivity(string targetFramework)
+	public async Task AutoInstr_WebApp_NewRootSpan_CapturesHeadersAndRequestBodyOnTheReplacedActivity(string targetFramework)
 	{
 		AssertFixtureReady();
 
@@ -295,6 +311,7 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 		envVars["OTEL_DOTNET_EXPERIMENTAL_ASPNETCORE_ENABLE_NEW_ROOT_SPAN"] = "true";
 		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_REQUEST_HEADERS"] = "X-Request-Id";
 		envVars["ELASTIC_OTEL_INSTRUMENTATION_HTTP_SERVER_CAPTURE_RESPONSE_HEADERS"] = "X-Response-Id";
+		envVars["ELASTIC_OTEL_CAPTURE_BODY_ENABLED"] = "true";
 
 		await using var runner = new TestAppRunner(fixture.WebApps[targetFramework], envVars);
 		await runner.RunToCompletionAsync();
@@ -309,6 +326,10 @@ public class AutoInstrHttpCaptureTests(RedistributableFixture fixture)
 
 		Assert.Equal("[\"request-id\"]", tags["http.request.header.x-request-id"]);
 		Assert.Equal("[\"response-id\"]", tags["http.response.header.x-response-id"]);
+
+		var (bodyTraceId, bodyTags) = ConsoleExporterOutput.ServerSpan(runner.StandardOutput, "/body");
+		Assert.NotEqual(W3CTraceId, bodyTraceId);
+		Assert.Equal("{\"name\":\"edot\"}", bodyTags["http.request.body.content"]);
 
 		Assert.NotNull(runner.EdotLogFilePath);
 		new EdotLogAnalyzer(runner.EdotLogFilePath).AssertNoErrors();

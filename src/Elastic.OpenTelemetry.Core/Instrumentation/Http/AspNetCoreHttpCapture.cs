@@ -13,21 +13,24 @@ using Microsoft.Extensions.Primitives;
 namespace Elastic.OpenTelemetry.Instrumentation.Http;
 
 /// <summary>
-/// ASP.NET Core header capture shared by the hosting observer and the enrichers EDOT chains onto the contrib ASP.NET Core
-/// instrumentation options.
+/// ASP.NET Core header and request body capture shared by the hosting observer and the enrichers EDOT chains onto the
+/// contrib ASP.NET Core instrumentation options.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The contrib instrumentation can replace the hosting Activity with one it creates and exports instead: for a new root
 /// span, or when a propagator that is not W3C-only extracts a parent that differs from the one ASP.NET Core found. The
-/// hosting observer then captures onto the right Activity for one direction only, depending on whether the listener calls
-/// it before or after contrib. Contrib calls its request enricher after creating the replacement and its response enricher
-/// before stopping it, so the enrichers capture onto the exported Activity in either order.
+/// hosting observer then captures onto the right Activity at one end of the request only, depending on whether the
+/// listener calls it before or after contrib: request headers at Start, or response headers and the request body at Stop.
+/// Contrib calls its request enricher after creating the replacement and its response enricher before stopping it, so the
+/// enrichers capture onto the exported Activity in either order. The request enricher also starts body capture, so a body
+/// is captured when contrib samples the replacement but not the hosting Activity.
 /// </para>
 /// <para>
 /// The hosting observer stays as the fallback: for applications without the contrib instrumentation, for native AOT, and
 /// when a later callback replaces EDOT's enrichers. Neither path overwrites an attribute that is already set, so when both
-/// capture onto the same Activity the second does nothing.
+/// capture headers onto the same Activity the second does nothing. Body capture starts and attaches once per request,
+/// from whichever path comes first.
 /// </para>
 /// <para>
 /// Nothing here names an ASP.NET Core type. The enricher methods take <see cref="object"/> and are bound to the contrib
@@ -87,7 +90,7 @@ internal static class AspNetCoreHttpCapture
 		{
 			if (!IsDelegateProperty(requestEnricherProperty) || !IsDelegateProperty(responseEnricherProperty))
 			{
-				logger.LogDebug("Skipped installing the ASP.NET Core header capture enrichers because the '{RequestProperty}' or '{ResponseProperty}' " +
+				logger.LogDebug("Skipped installing the ASP.NET Core header and request body capture enrichers because the '{RequestProperty}' or '{ResponseProperty}' " +
 					"property or one of its accessors is not available, for example because it was removed by trimming.",
 					RequestEnricherPropertyName, ResponseEnricherPropertyName);
 				return;
@@ -116,13 +119,13 @@ internal static class AspNetCoreHttpCapture
 			requestEnricherProperty.SetValue(options, request);
 			responseEnricherProperty.SetValue(options, response);
 
-			logger.LogAspNetCoreHeaderCaptureEnrichersInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
+			logger.LogAspNetCoreHttpCaptureEnrichersInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
 		}
 		catch (Exception ex)
 		{
 			try
 			{
-				logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex);
+				logger.LogAspNetCoreHttpCaptureEnricherInstallationFailed(ex);
 			}
 			catch
 			{
@@ -160,16 +163,37 @@ internal static class AspNetCoreHttpCapture
 	/// <summary>
 	/// The enricher methods bound to the contrib delegates. Contrib calls them only for Activities that record data.
 	/// </summary>
-	internal sealed class Enricher(HttpServerCaptureRegistration registration, ILogger logger)
+	/// <remarks>
+	/// Header and body capture are independent steps: a skip or failure in one never prevents the other.
+	/// </remarks>
+	internal sealed class Enricher : IHttpCaptureDiagnostics
 	{
+		private readonly HttpServerCaptureRegistration _registration;
+		private readonly ILogger _logger;
+		private readonly AspNetCoreRequestBodyCapture _requestBodyCapture;
+		private int _bodyCaptureUnavailableLogged;
+
+		internal Enricher(HttpServerCaptureRegistration registration, ILogger logger)
+		{
+			_registration = registration;
+			_logger = logger;
+			_requestBodyCapture = new(registration, this);
+		}
+
 		/// <summary>
-		/// Bound to <c>Action&lt;Activity, HttpRequest&gt;</c>. Called after contrib has created the Activity it exports.
+		/// Bound to <c>Action&lt;Activity, HttpRequest&gt;</c>. Called after contrib has created the Activity it exports, and
+		/// before the application reads the request body.
 		/// </summary>
 		internal void OnRequest(Activity activity, object? httpRequest)
 		{
 			try
 			{
-				if (!TryGetCapturedHeaders(activity, isRequest: true, out var capturedHeaders))
+				if (!TryGetSettings(activity, out var settings))
+					return;
+
+				var capturedHeaders = settings.RequestHeaders;
+				var capturesBody = settings.RequestBody.CapturesHttpServerRequests;
+				if (capturedHeaders.Length == 0 && !capturesBody)
 					return;
 
 				if (!AspNetCoreAccessors.IsHttpRequest(httpRequest))
@@ -178,7 +202,20 @@ internal static class AspNetCoreHttpCapture
 					return;
 				}
 
-				CaptureHeaders(activity, AspNetCoreAccessors.HeadersOfRequest(httpRequest), capturedHeaders);
+				if (capturedHeaders.Length != 0)
+				{
+					try
+					{
+						CaptureHeaders(activity, AspNetCoreAccessors.HeadersOfRequest(httpRequest), capturedHeaders);
+					}
+					catch (Exception ex)
+					{
+						ReportFailure(ex);
+					}
+				}
+
+				if (capturesBody && TryGetHttpContext(httpRequest, isRequest: true) is { } httpContext)
+					_requestBodyCapture.Start(settings.RequestBody, activity, httpContext);
 			}
 			catch (Exception ex)
 			{
@@ -193,7 +230,12 @@ internal static class AspNetCoreHttpCapture
 		{
 			try
 			{
-				if (!TryGetCapturedHeaders(activity, isRequest: false, out var capturedHeaders))
+				if (!TryGetSettings(activity, out var settings))
+					return;
+
+				var capturedHeaders = settings.ResponseHeaders;
+				var capturesBody = settings.RequestBody.CapturesHttpServerRequests && _registration.HasStartedRequestBodyCapture;
+				if (capturedHeaders.Length == 0 && !capturesBody)
 					return;
 
 				if (!AspNetCoreAccessors.IsHttpResponse(httpResponse))
@@ -202,7 +244,20 @@ internal static class AspNetCoreHttpCapture
 					return;
 				}
 
-				CaptureHeaders(activity, AspNetCoreAccessors.HeadersOfResponse(httpResponse), capturedHeaders);
+				if (capturedHeaders.Length != 0)
+				{
+					try
+					{
+						CaptureHeaders(activity, AspNetCoreAccessors.HeadersOfResponse(httpResponse), capturedHeaders);
+					}
+					catch (Exception ex)
+					{
+						ReportFailure(ex);
+					}
+				}
+
+				if (capturesBody && TryGetHttpContext(httpResponse, isRequest: false) is { } httpContext)
+					_requestBodyCapture.Attach(settings.RequestBody, activity, httpContext);
 			}
 			catch (Exception ex)
 			{
@@ -210,26 +265,90 @@ internal static class AspNetCoreHttpCapture
 			}
 		}
 
-		// Cheapest checks first: a disabled policy or a direction with no headers never touches ASP.NET Core.
-		private bool TryGetCapturedHeaders(Activity? activity, bool isRequest, out CapturedHeader[] capturedHeaders)
+		/// <inheritdoc />
+		public void ReportFailure(Exception exception)
 		{
-			capturedHeaders = [];
+			if (!_registration.TryClaimHandlerFailureLog())
+				return;
 
-			if (!registration.IsActive || activity is not { IsAllDataRequested: true })
+			try
+			{
+				_logger.LogHttpServerCaptureHandlerFailed(exception);
+			}
+			catch
+			{
+				// Logging must never let an exception escape into the request pipeline.
+			}
+		}
+
+		/// <inheritdoc />
+		public void ReportBodyCaptureUnavailable(Exception exception)
+		{
+			if (Interlocked.Exchange(ref _bodyCaptureUnavailableLogged, 1) != 0)
+				return;
+
+			try
+			{
+				_logger.LogHttpServerCaptureHandlerFailed(exception);
+			}
+			catch
+			{
+				// Logging must never let an exception escape into the request pipeline.
+			}
+		}
+
+		/// <inheritdoc />
+		public void LogBodyCaptureSkipped(RequestBodyCaptureSkipReason reason)
+		{
+			try
+			{
+				if (_logger.IsEnabled(LogLevel.Debug))
+					_logger.LogHttpServerBodyCaptureSkipped(reason);
+			}
+			catch
+			{
+				// Logging must never let an exception escape into the request pipeline.
+			}
+		}
+
+		// Cheapest checks first: a disabled policy never touches ASP.NET Core.
+		private bool TryGetSettings(Activity? activity, out HttpServerCaptureSettings settings)
+		{
+			settings = HttpServerCaptureSettings.Empty;
+
+			if (!_registration.IsActive || activity is not { IsAllDataRequested: true })
 				return false;
 
 			// Contrib passes Activity.Current at the Stop event. A middleware that started an Activity and never stopped it
-			// leaves that Activity current, and its span must not receive the headers. Contrib's own Activity keeps the
+			// leaves that Activity current, and its span must not receive the headers or body. Contrib's own Activity keeps the
 			// hosting operation name, and in the other case the hosting observer finds the hosting Activity among the ancestors.
 			if (activity.OperationName != AspNetCoreHttpCaptureObserver.ActivityName)
 				return false;
 
-			var settings = registration.TraceSettings.Current.HttpServerCapture;
-			if (!settings.IsEnabled)
-				return false;
+			settings = _registration.TraceSettings.Current.HttpServerCapture;
+			return settings.IsEnabled;
+		}
 
-			capturedHeaders = isRequest ? settings.RequestHeaders : settings.ResponseHeaders;
-			return capturedHeaders.Length != 0;
+		// The body accessors are bound separately, so a body binding failure only disables body capture.
+		private object? TryGetHttpContext(object httpRequestOrResponse, bool isRequest)
+		{
+			try
+			{
+				if (!AspNetCoreAccessors.IsBodyCaptureAvailable)
+				{
+					ReportBodyCaptureUnavailable(AspNetCoreAccessors.BodyBindingFailure!);
+					return null;
+				}
+
+				return isRequest
+					? AspNetCoreAccessors.ContextOfRequest(httpRequestOrResponse)
+					: AspNetCoreAccessors.ContextOfResponse(httpRequestOrResponse);
+			}
+			catch (Exception ex)
+			{
+				ReportFailure(ex);
+				return null;
+			}
 		}
 
 		// Contrib always passes the request or response, so an argument the accessors cannot use means capture is not
@@ -237,21 +356,6 @@ internal static class AspNetCoreHttpCapture
 		private void ReportUnusableArgument(object? argument) =>
 			ReportFailure(AspNetCoreAccessors.BindingFailure ?? new InvalidOperationException(
 				$"HTTP capture cannot read the enricher argument of type '{argument?.GetType().AssemblyQualifiedName ?? "null"}'."));
-
-		private void ReportFailure(Exception exception)
-		{
-			if (!registration.TryClaimHandlerFailureLog())
-				return;
-
-			try
-			{
-				logger.LogHttpServerCaptureHandlerFailed(exception);
-			}
-			catch
-			{
-				// Logging must never let an exception escape into the request pipeline.
-			}
-		}
 	}
 }
 #endif

@@ -39,6 +39,7 @@ todosApi.MapGet("/{id}", (int id) =>
 	sampleTodos.FirstOrDefault(a => a.Id == id) is { } todo
 		? Results.Ok(todo)
 		: Results.NotFound());
+todosApi.MapPost("/", (Todo todo) => Results.Created($"/todos/{todo.Id}", todo));
 
 app.Run();
 
@@ -46,4 +47,5 @@ app.Run();
 public record Todo(int Id, string? Title, DateOnly? DueBy = null, bool IsComplete = false);
 
 [JsonSerializable(typeof(Todo[]))]
+[JsonSerializable(typeof(Todo))]
 internal partial class AppJsonSerializerContext : JsonSerializerContext;

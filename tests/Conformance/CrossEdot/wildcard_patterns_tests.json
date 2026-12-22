@@ -1,0 +1,281 @@
+{
+  "description": "Shared input and output cases for wildcard pattern matching. The EDOT wildcard patterns document (wildcard-patterns.md in this directory) defines the rules. pattern is one pattern. input is the string to compare with it. Do not trim or change the input. match is true when the pattern matches the whole input. Decode the JSON strings in the usual way. Supplementary characters use standard surrogate-pair escapes. Each supplementary character is one code point.",
+  "cases": [
+    {
+      "description": "an empty pattern matches an empty input",
+      "pattern": "",
+      "input": "",
+      "match": true
+    },
+    {
+      "description": "an empty pattern does not match a non-empty input",
+      "pattern": "",
+      "input": "a",
+      "match": false
+    },
+    {
+      "description": "a literal pattern matches the same input",
+      "pattern": "GET /users",
+      "input": "GET /users",
+      "match": true
+    },
+    {
+      "description": "literal pattern does not match a longer input",
+      "pattern": "GET /users",
+      "input": "GET /users/42",
+      "match": false
+    },
+    {
+      "description": "matching is case-sensitive",
+      "pattern": "GET /users/*/cart",
+      "input": "get /users/42/cart",
+      "match": false
+    },
+    {
+      "description": "the pattern must match the whole input, including its start",
+      "pattern": "/users/*",
+      "input": "GET /users/42",
+      "match": false
+    },
+    {
+      "description": "trailing whitespace in the input is significant",
+      "pattern": "GET /a",
+      "input": "GET /a ",
+      "match": false
+    },
+    {
+      "description": "a literal pattern does not match before a trailing line break",
+      "pattern": "job",
+      "input": "job\n",
+      "match": false
+    },
+    {
+      "description": "matching does not decode URLs",
+      "pattern": "GET /a/b/*",
+      "input": "GET /a%2Fb/42",
+      "match": false
+    },
+    {
+      "description": "brackets are literal characters",
+      "pattern": "job [ab].*",
+      "input": "job [ab].42",
+      "match": true
+    },
+    {
+      "description": "brackets do not introduce a character class",
+      "pattern": "job [ab].*",
+      "input": "job a.42",
+      "match": false
+    },
+    {
+      "description": "regular expression metacharacters other than * and ? are literal",
+      "pattern": "job .+(){}^$|*",
+      "input": "job .+(){}^$|42",
+      "match": true
+    },
+    {
+      "description": "backslash is literal and does not escape ?",
+      "pattern": "a\\?b",
+      "input": "a\\xb",
+      "match": true
+    },
+    {
+      "description": "* matches a path segment",
+      "pattern": "GET /users/*/cart",
+      "input": "GET /users/42/cart",
+      "match": true
+    },
+    {
+      "description": "* matches across / and spaces",
+      "pattern": "GET /users/*",
+      "input": "GET /users/42/cart items",
+      "match": true
+    },
+    {
+      "description": "* matches zero characters",
+      "pattern": "GET /users/*",
+      "input": "GET /users/",
+      "match": true
+    },
+    {
+      "description": "* matches line breaks",
+      "pattern": "a*b",
+      "input": "a\nb",
+      "match": true
+    },
+    {
+      "description": "the literal text after * must match the end of the input",
+      "pattern": "GET /users/*/cart",
+      "input": "GET /users/42/cart/items",
+      "match": false
+    },
+    {
+      "description": "a leading * matches the start of the input",
+      "pattern": "* /health",
+      "input": "HEAD /health",
+      "match": true
+    },
+    {
+      "description": "* backtracks until the rest of the pattern matches the end of the input",
+      "pattern": "*ab?c",
+      "input": "abxc-abzc",
+      "match": true
+    },
+    {
+      "description": "repeated * behaves like one",
+      "pattern": "GET **",
+      "input": "GET /x",
+      "match": true
+    },
+    {
+      "description": "repeated * between literals matches zero characters",
+      "pattern": "a**b",
+      "input": "ab",
+      "match": true
+    },
+    {
+      "description": "* followed by ? needs at least one character",
+      "pattern": "*?",
+      "input": "",
+      "match": false
+    },
+    {
+      "description": "* followed by ? matches a single character",
+      "pattern": "*?",
+      "input": "a",
+      "match": true
+    },
+    {
+      "description": "* alone matches every input",
+      "pattern": "*",
+      "input": "anything at all",
+      "match": true
+    },
+    {
+      "description": "* alone matches an empty input",
+      "pattern": "*",
+      "input": "",
+      "match": true
+    },
+    {
+      "description": "? matches exactly one character",
+      "pattern": "GET /orders/?",
+      "input": "GET /orders/7",
+      "match": true
+    },
+    {
+      "description": "? matches /",
+      "pattern": "a?b",
+      "input": "a/b",
+      "match": true
+    },
+    {
+      "description": "? matches a line break",
+      "pattern": "a?b",
+      "input": "a\nb",
+      "match": true
+    },
+    {
+      "description": "? does not match two characters",
+      "pattern": "GET /orders/?",
+      "input": "GET /orders/42",
+      "match": false
+    },
+    {
+      "description": "? does not match zero characters",
+      "pattern": "GET /orders/?",
+      "input": "GET /orders/",
+      "match": false
+    },
+    {
+      "description": "? does not match an empty input",
+      "pattern": "?",
+      "input": "",
+      "match": false
+    },
+    {
+      "description": "* and ? in one pattern",
+      "pattern": "job ?-*",
+      "input": "job 7-retry",
+      "match": true
+    },
+    {
+      "description": "an input containing ? is matched by ? as a wildcard",
+      "pattern": "GET /a?b",
+      "input": "GET /a?b",
+      "match": true
+    },
+    {
+      "description": "? in a pattern is never literal",
+      "pattern": "GET /a?b",
+      "input": "GET /axb",
+      "match": true
+    },
+    {
+      "description": "an input containing * is matched by * as a wildcard",
+      "pattern": "GET /*",
+      "input": "GET /*",
+      "match": true
+    },
+    {
+      "description": "? matches a supplementary character, which is one code point",
+      "pattern": "GET /tags/?",
+      "input": "GET /tags/\ud83d\ude00",
+      "match": true
+    },
+    {
+      "description": "?? does not match a supplementary character",
+      "pattern": "GET /tags/??",
+      "input": "GET /tags/\ud83d\ude00",
+      "match": false
+    },
+    {
+      "description": "* matches supplementary characters",
+      "pattern": "GET /tags/*",
+      "input": "GET /tags/\ud83d\ude00\ud83d\ude01",
+      "match": true
+    },
+    {
+      "description": "a literal supplementary character matches itself",
+      "pattern": "GET /\ud83d\ude00/*",
+      "input": "GET /\ud83d\ude00/1",
+      "match": true
+    },
+    {
+      "description": "? matches a non-ASCII BMP character",
+      "pattern": "caf?",
+      "input": "caf\u00e9",
+      "match": true
+    },
+    {
+      "description": "no normalization: precomposed pattern does not match decomposed input",
+      "pattern": "caf\u00e9",
+      "input": "cafe\u0301",
+      "match": false
+    },
+    {
+      "description": "no normalization: a combining mark is its own code point",
+      "pattern": "caf?",
+      "input": "cafe\u0301",
+      "match": false
+    },
+    {
+      "description": "no normalization: two ? match base letter plus combining mark",
+      "pattern": "caf??",
+      "input": "cafe\u0301",
+      "match": true
+    },
+    {
+      "description": "a long input that almost matches a pattern with several *; the case checks only the result, not the matching time",
+      "pattern": "*a*a*a*a*b",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "match": false
+    },
+    {
+      "description": "long match after *",
+      "pattern": "*a*a*a*a*b",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab",
+      "match": true
+    }
+  ]
+}

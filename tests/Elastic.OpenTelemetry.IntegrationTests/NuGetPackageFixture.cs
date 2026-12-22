@@ -21,7 +21,7 @@ namespace Elastic.OpenTelemetry.IntegrationTests;
 /// <para>Builds the following consumer apps:</para>
 /// <list type="bullet">
 ///   <item><b>NuGetConsumer.Net10</b> — net10.0/net11.0 hosting/DI path (AddElasticOpenTelemetry)</item>
-///   <item><b>NuGetConsumer.WebApi.Net10</b> — net10.0/net11.0 ASP.NET Core app for HTTP header capture</item>
+///   <item><b>NuGetConsumer.WebApi.Net10</b> — net10.0/net11.0 ASP.NET Core app for HTTP header and request body capture</item>
 ///   <item><b>NuGetConsumer.Net462</b> — net462 manual builder path
 ///     (Sdk.CreateTracerProviderBuilder().WithElasticDefaults()) — represents realistic legacy
 ///     .NET Framework usage without any hosting dependency</item>

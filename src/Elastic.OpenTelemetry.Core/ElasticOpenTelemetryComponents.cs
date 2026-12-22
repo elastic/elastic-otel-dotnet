@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information
 
 using Elastic.OpenTelemetry.Configuration;
+using Elastic.OpenTelemetry.Configuration.Parsers;
 using Elastic.OpenTelemetry.Core.Configuration;
 using Elastic.OpenTelemetry.Diagnostics;
 using Elastic.OpenTelemetry.Instrumentation.Http;
@@ -39,7 +40,7 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 	internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
 	/// <summary>
-	/// The HTTP header-capture lifecycle for these components. Deactivated when these components are disposed.
+	/// The HTTP server header and request body capture lifecycle for these components. Deactivated when these components are disposed.
 	/// </summary>
 	internal HttpServerCaptureRegistration HttpServerCapture { get; }
 
@@ -67,8 +68,8 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 	}
 
 	/// <summary>
-	/// <c>true</c> when HTTP header-capture hooks should be installed: capture is configured, or OpAMP is enabled so
-	/// that central configuration could enable capture later without a restart.
+	/// <c>true</c> when HTTP server header and request body capture hooks should be installed: capture is configured, or
+	/// OpAMP is enabled so that central configuration could enable capture later without a restart.
 	/// </summary>
 	internal bool ShouldRegisterHttpServerCapture() =>
 		TraceSettings.Current.HttpServerCapture.IsEnabled || Options.IsOpAmpEnabled();
@@ -123,7 +124,7 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 					continue;
 
 				var otherSettings = other.TraceSettings.Current.HttpServerCapture;
-				if (!settings.HasSameHeaderLists(otherSettings))
+				if (!settings.HasSamePolicy(otherSettings))
 				{
 					conflict = new(other.InstanceId, otherSettings, settings);
 					break;
@@ -137,11 +138,13 @@ internal sealed class ElasticOpenTelemetryComponents : IDisposable, IAsyncDispos
 			try
 			{
 				logger.LogHttpServerCaptureConflictingPolicy(InstanceId,
-					HttpServerCaptureSettings.FormatNames(c.Settings.RequestHeaderNames),
-					HttpServerCaptureSettings.FormatNames(c.Settings.ResponseHeaderNames),
+					ListValueParser.Format(c.Settings.RequestHeaderNames),
+					ListValueParser.Format(c.Settings.ResponseHeaderNames),
+					c.Settings.RequestBody.Describe(),
 					c.OtherInstanceId,
-					HttpServerCaptureSettings.FormatNames(c.OtherSettings.RequestHeaderNames),
-					HttpServerCaptureSettings.FormatNames(c.OtherSettings.ResponseHeaderNames));
+					ListValueParser.Format(c.OtherSettings.RequestHeaderNames),
+					ListValueParser.Format(c.OtherSettings.ResponseHeaderNames),
+					c.OtherSettings.RequestBody.Describe());
 			}
 			catch
 			{

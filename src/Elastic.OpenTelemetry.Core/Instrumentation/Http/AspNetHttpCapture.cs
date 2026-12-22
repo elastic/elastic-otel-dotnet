@@ -12,9 +12,13 @@ using Microsoft.Extensions.Logging;
 namespace Elastic.OpenTelemetry.Instrumentation.Http;
 
 /// <summary>
-/// Builds the ASP.NET (.NET Framework) request and response enrichers that capture configured headers. They chain
-/// any enricher already assigned on the contrib ASP.NET instrumentation options, which always runs first.
+/// Builds the ASP.NET (.NET Framework) request and response enrichers that capture configured headers and the request
+/// body. They chain any enricher already assigned on the contrib ASP.NET instrumentation options, which always runs first.
 /// </summary>
+/// <remarks>
+/// Header and body capture are independent steps: a skip or failure in one never prevents the other. Body capture is
+/// handled by <see cref="AspNetRequestBodyCapture"/>.
+/// </remarks>
 internal static class AspNetHttpCapture
 {
 	/// <summary>
@@ -29,17 +33,25 @@ internal static class AspNetHttpCapture
 			// An exception from the prior enricher propagates exactly as it would without EDOT.
 			prior?.Invoke(activity, request);
 
+			if (!registration.IsActive || activity is null || !activity.IsAllDataRequested)
+				return;
+
+			var settings = registration.TraceSettings.Current.HttpServerCapture;
+
 			try
 			{
-				if (!registration.IsActive)
-					return;
+				if (settings.RequestHeaders.Length > 0)
+					CaptureHeaders(activity, request.Headers, settings.RequestHeaders);
+			}
+			catch (Exception ex)
+			{
+				ReportFailure(registration, logger, ex);
+			}
 
-				var settings = registration.TraceSettings.Current.HttpServerCapture;
-
-				if (!settings.IsEnabled || settings.RequestHeaders.Length == 0 || activity is null || !activity.IsAllDataRequested)
-					return;
-
-				CaptureHeaders(activity, request.Headers, settings.RequestHeaders);
+			try
+			{
+				if (settings.RequestBody.CapturesHttpServerRequests)
+					AspNetRequestBodyCapture.Start(registration, logger, activity, request, settings.RequestBody);
 			}
 			catch (Exception ex)
 			{
@@ -57,34 +69,45 @@ internal static class AspNetHttpCapture
 	/// Whether IIS runs the integrated pipeline. Response headers cannot be read in classic mode.
 	/// Production passes <see cref="UsingIntegratedPipeline"/>.
 	/// </param>
+	/// <param name="currentContext">
+	/// The context of the request being handled, from which the request body is read. Production passes
+	/// <see cref="CurrentContext"/>.
+	/// </param>
 	internal static Action<Activity, HttpResponseBase> CreateResponseEnricher(
 		HttpServerCaptureRegistration registration,
 		ILogger logger,
 		Action<Activity, HttpResponseBase>? prior,
-		Func<bool> usingIntegratedPipeline) =>
+		Func<bool> usingIntegratedPipeline,
+		Func<HttpContextBase?> currentContext) =>
 		(activity, response) =>
 		{
 			prior?.Invoke(activity, response);
 
+			if (activity is null)
+				return;
+
+			// One read of the settings serves both steps.
+			var settings = registration.TraceSettings.Current.HttpServerCapture;
+
 			try
 			{
-				if (!registration.IsActive)
-					return;
-
-				var settings = registration.TraceSettings.Current.HttpServerCapture;
-
-				if (!settings.IsEnabled || settings.ResponseHeaders.Length == 0 || activity is null || !activity.IsAllDataRequested)
-					return;
-
-				if (!usingIntegratedPipeline())
+				if (registration.IsActive && settings.ResponseHeaders.Length > 0 && activity.IsAllDataRequested)
 				{
-					if (registration.TryClaimIntegratedPipelineWarning())
+					if (usingIntegratedPipeline())
+						CaptureHeaders(activity, response.Headers, settings.ResponseHeaders);
+					else if (registration.TryClaimIntegratedPipelineWarning())
 						logger.LogAspNetResponseHeaderCaptureUnavailable();
-
-					return;
 				}
+			}
+			catch (Exception ex)
+			{
+				ReportFailure(registration, logger, ex);
+			}
 
-				CaptureHeaders(activity, response.Headers, settings.ResponseHeaders);
+			// Runs even when capture is no longer active, so the state kept at request start is always removed.
+			try
+			{
+				AspNetRequestBodyCapture.Complete(registration, logger, activity, currentContext, settings.RequestBody);
 			}
 			catch (Exception ex)
 			{
@@ -93,6 +116,8 @@ internal static class AspNetHttpCapture
 		};
 
 	internal static bool UsingIntegratedPipeline() => HttpRuntime.UsingIntegratedPipeline;
+
+	internal static HttpContextBase? CurrentContext() => HttpContext.Current is { } context ? new HttpContextWrapper(context) : null;
 
 	private static void CaptureHeaders(Activity activity, NameValueCollection headers, CapturedHeader[] capturedHeaders)
 	{

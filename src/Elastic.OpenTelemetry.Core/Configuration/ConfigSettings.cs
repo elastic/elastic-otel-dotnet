@@ -159,8 +159,8 @@ internal static class ConfigSettings
 		FromOptionsWithDiagnostics = static (options, diagnostics) => options.HttpServer?.CaptureRequestHeaders is { } names
 			? HeaderNameNormalizer.Normalize(names, CompositeElasticOpenTelemetryOptions.HttpServerCaptureRequestHeadersKey, ConfigSource.Options, diagnostics)
 			: null,
-		Comparer = HeaderNameListComparer.Instance,
-		Format = FormatHeaderNames
+		Comparer = OrdinalStringListComparer.Instance,
+		Format = FormatList
 	});
 
 	/// <summary>
@@ -176,8 +176,69 @@ internal static class ConfigSettings
 		FromOptionsWithDiagnostics = static (options, diagnostics) => options.HttpServer?.CaptureResponseHeaders is { } names
 			? HeaderNameNormalizer.Normalize(names, CompositeElasticOpenTelemetryOptions.HttpServerCaptureResponseHeadersKey, ConfigSource.Options, diagnostics)
 			: null,
-		Comparer = HeaderNameListComparer.Instance,
-		Format = FormatHeaderNames
+		Comparer = OrdinalStringListComparer.Instance,
+		Format = FormatList
+	});
+
+	/// <summary>
+	/// Whether HTTP request bodies are captured (the cross-EDOT <c>capture_body</c> <c>enabled</c> option).
+	/// </summary>
+	internal static readonly ConfigSetting<bool?> CaptureBodyEnabled = Declare(new ConfigSetting<bool?>(CompositeElasticOpenTelemetryOptions.CaptureBodyEnabledKey, false)
+	{
+		EnvironmentVariable = ELASTIC_OTEL_CAPTURE_BODY_ENABLED,
+		InElasticSection = true,
+		ParseWithDiagnostics = static (text, source, diagnostics) =>
+			CaptureBodyParsers.ParseEnabled(text, CompositeElasticOpenTelemetryOptions.CaptureBodyEnabledKey, source, diagnostics),
+		FromOptions = static options => options.CaptureBody?.Enabled
+	});
+
+	/// <summary>
+	/// The scope patterns that select what body capture applies to (the <c>capture_body</c> <c>scopes</c> option).
+	/// </summary>
+	internal static readonly ConfigSetting<string[]?> CaptureBodyScopes = Declare(new ConfigSetting<string[]?>(CompositeElasticOpenTelemetryOptions.CaptureBodyScopesKey,
+		RequestBodyCaptureSettings.DefaultScopes)
+	{
+		EnvironmentVariable = ELASTIC_OTEL_CAPTURE_BODY_SCOPES,
+		InElasticSection = true,
+		Parse = CaptureBodyParsers.ParseScopes,
+		ReadConfiguration = static (configuration, key, _, _) => ConfigurationParser.ReadList(configuration, key, static entries => entries),
+		FromOptions = static options => options.CaptureBody?.Scopes is { } scopes ? ListValueParser.ParseList(scopes) : null,
+		Comparer = OrdinalStringListComparer.Instance,
+		Format = FormatList
+	});
+
+	/// <summary>
+	/// The maximum number of request body bytes captured (the <c>capture_body</c> <c>max_size</c> option).
+	/// </summary>
+	internal static readonly ConfigSetting<int?> CaptureBodyMaxSize = Declare(new ConfigSetting<int?>(CompositeElasticOpenTelemetryOptions.CaptureBodyMaxSizeKey,
+		RequestBodyCaptureSettings.DefaultMaxSize)
+	{
+		EnvironmentVariable = ELASTIC_OTEL_CAPTURE_BODY_MAX_SIZE,
+		InElasticSection = true,
+		ParseWithDiagnostics = static (text, source, diagnostics) =>
+			CaptureBodyParsers.ParseMaxSize(text, CompositeElasticOpenTelemetryOptions.CaptureBodyMaxSizeKey, source, diagnostics),
+		FromOptionsWithDiagnostics = static (options, diagnostics) =>
+			CaptureBodyParsers.ValidateMaxSize(options.CaptureBody?.MaxSize, CompositeElasticOpenTelemetryOptions.CaptureBodyMaxSizeKey, diagnostics)
+	});
+
+	/// <summary>
+	/// The normalised media type patterns of bodies captured as text (the <c>capture_body</c> <c>http_media_types</c> option).
+	/// </summary>
+	internal static readonly ConfigSetting<string[]?> CaptureBodyHttpMediaTypes = Declare(new ConfigSetting<string[]?>(
+		CompositeElasticOpenTelemetryOptions.CaptureBodyHttpMediaTypesKey, RequestBodyCaptureSettings.DefaultHttpMediaTypes)
+	{
+		EnvironmentVariable = ELASTIC_OTEL_CAPTURE_BODY_HTTP_MEDIA_TYPES,
+		InElasticSection = true,
+		ParseWithDiagnostics = static (text, source, diagnostics) =>
+			CaptureBodyParsers.ParseHttpMediaTypes(text, CompositeElasticOpenTelemetryOptions.CaptureBodyHttpMediaTypesKey, source, diagnostics),
+		ReadConfiguration = static (configuration, key, _, diagnostics) => ConfigurationParser.ReadList(configuration, key, entries =>
+			MediaTypePatternNormalizer.Normalize(entries, CompositeElasticOpenTelemetryOptions.CaptureBodyHttpMediaTypesKey, ConfigSource.IConfiguration, diagnostics)),
+		FromOptionsWithDiagnostics = static (options, diagnostics) => options.CaptureBody?.HttpMediaTypes is { } patterns
+			? MediaTypePatternNormalizer.Normalize(ListValueParser.ParseList(patterns), CompositeElasticOpenTelemetryOptions.CaptureBodyHttpMediaTypesKey,
+				ConfigSource.Options, diagnostics)
+			: null,
+		Comparer = OrdinalStringListComparer.Instance,
+		Format = FormatList
 	});
 
 	/// <summary>
@@ -199,16 +260,7 @@ internal static class ConfigSettings
 	}
 
 	// ConfigCell.ToString would format the array as "System.String[]".
-	private static string FormatHeaderNames(string[]? names) => names is null ? "<null>" : $"[{HttpServerCaptureSettings.FormatNames(names)}]";
-
-	private sealed class HeaderNameListComparer : IEqualityComparer<string[]?>
-	{
-		internal static readonly HeaderNameListComparer Instance = new();
-
-		public bool Equals(string[]? x, string[]? y) => HeaderNameNormalizer.ListEquals(x, y);
-
-		public int GetHashCode(string[]? obj) => HeaderNameNormalizer.ListHashCode(obj);
-	}
+	private static string FormatList(string[]? values) => values is null ? "<null>" : $"[{ListValueParser.Format(values)}]";
 
 	private static ConfigSetting<T> Declare<T>(ConfigSetting<T> setting)
 	{

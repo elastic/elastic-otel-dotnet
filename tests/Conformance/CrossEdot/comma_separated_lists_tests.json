@@ -1,0 +1,264 @@
+{
+  "description": "Shared input and output cases for comma-separated-lists.md in this directory. cases holds comma-separated parsing cases: value is a string, or null when the source gives no value. A value that is empty or contains only U+0020, U+0009, U+000D and U+000A is not set. Otherwise, remove only these four characters from the start and the end of each entry. declarative_cases holds typed values after environment variable substitution and YAML parsing. form is list or comma-separated; an absent value property means an absent configuration property. JSON types represent the corresponding YAML types. expected is the ordered entry list: [] means set to an empty list, and null means not set. Invalid declarative cases have error: type_error instead of expected; the SDK's normal error policy applies. Declarative cases apply only when the corresponding declarative property is supported. Decode the JSON strings in the usual way.",
+  "cases": [
+    {
+      "description": "two entries",
+      "value": "GET /a/*,GET /b/*",
+      "expected": [
+        "GET /a/*",
+        "GET /b/*"
+      ]
+    },
+    {
+      "description": "whitespace around entries is removed",
+      "value": " GET /a/* ,  GET /b/* ",
+      "expected": [
+        "GET /a/*",
+        "GET /b/*"
+      ]
+    },
+    {
+      "description": "tab, carriage return and line feed are removed",
+      "value": "\tGET /a/*\r\n,\nGET /b/*\t",
+      "expected": [
+        "GET /a/*",
+        "GET /b/*"
+      ]
+    },
+    {
+      "description": "non-breaking spaces are not trimmed",
+      "value": "\u00a0GET /a/*\u00a0",
+      "expected": [
+        "\u00a0GET /a/*\u00a0"
+      ]
+    },
+    {
+      "description": "U+FEFF is not trimmed",
+      "value": "\ufeffGET /a/*\ufeff",
+      "expected": [
+        "\ufeffGET /a/*\ufeff"
+      ]
+    },
+    {
+      "description": "vertical tab and form feed are not trimmed",
+      "value": "\u000bGET /a/*\f",
+      "expected": [
+        "\u000bGET /a/*\f"
+      ]
+    },
+    {
+      "description": "whitespace inside an entry is kept",
+      "value": "GET  /a/*",
+      "expected": [
+        "GET  /a/*"
+      ]
+    },
+    {
+      "description": "empty entries are dropped",
+      "value": "GET /a/*,,GET /b/*,",
+      "expected": [
+        "GET /a/*",
+        "GET /b/*"
+      ]
+    },
+    {
+      "description": "order is kept",
+      "value": "b,a,c",
+      "expected": [
+        "b",
+        "a",
+        "c"
+      ]
+    },
+    {
+      "description": "punctuation such as ( ? - ) is kept as part of the entry",
+      "value": "(?-i)GET /a/*",
+      "expected": [
+        "(?-i)GET /a/*"
+      ]
+    },
+    {
+      "description": "an entry of only * is kept",
+      "value": "*",
+      "expected": [
+        "*"
+      ]
+    },
+    {
+      "description": "none and [] are literal entries, not reserved words",
+      "value": "none,[]",
+      "expected": [
+        "none",
+        "[]"
+      ]
+    },
+    {
+      "description": "absent value is not set",
+      "value": null,
+      "expected": null
+    },
+    {
+      "description": "empty value is not set",
+      "value": "",
+      "expected": null
+    },
+    {
+      "description": "whitespace-only value is not set",
+      "value": "   ",
+      "expected": null
+    },
+    {
+      "description": "a value of only the four trim characters is not set",
+      "value": " \t\r\n",
+      "expected": null
+    },
+    {
+      "description": "a lone comma is an empty list",
+      "value": ",",
+      "expected": []
+    },
+    {
+      "description": "a value of only commas and spaces is an empty list",
+      "value": " , , ",
+      "expected": []
+    }
+  ],
+  "declarative_cases": [
+    {
+      "description": "an absent list property is not set",
+      "form": "list",
+      "expected": null
+    },
+    {
+      "description": "a null list property is not set",
+      "form": "list",
+      "value": null,
+      "expected": null
+    },
+    {
+      "description": "an empty list is set to an empty list",
+      "form": "list",
+      "value": [],
+      "expected": []
+    },
+    {
+      "description": "empty, whitespace-only and null list items are dropped",
+      "form": "list",
+      "value": ["", " \t\r\n", null],
+      "expected": []
+    },
+    {
+      "description": "a list entry keeps a literal comma",
+      "form": "list",
+      "value": ["a,b", " c "],
+      "expected": ["a,b", "c"]
+    },
+    {
+      "description": "list parsing trims only the four trim characters and preserves inner whitespace and order",
+      "form": "list",
+      "value": ["\tb b\r\n", null, "", "\u00a0a\ufeff"],
+      "expected": ["b b", "\u00a0a\ufeff"]
+    },
+    {
+      "description": "string list items are not interpreted as booleans, numbers or null",
+      "form": "list",
+      "value": ["true", "42", "null"],
+      "expected": ["true", "42", "null"]
+    },
+    {
+      "description": "an empty string is a type error for a list property, not an unset value",
+      "form": "list",
+      "value": "",
+      "error": "type_error"
+    },
+    {
+      "description": "a number is a type error for a list property",
+      "form": "list",
+      "value": 42,
+      "error": "type_error"
+    },
+    {
+      "description": "a boolean is a type error for a list property",
+      "form": "list",
+      "value": true,
+      "error": "type_error"
+    },
+    {
+      "description": "a mapping is a type error for a list property",
+      "form": "list",
+      "value": {},
+      "error": "type_error"
+    },
+    {
+      "description": "a numeric list item is a type error, not a string",
+      "form": "list",
+      "value": ["a", 42],
+      "error": "type_error"
+    },
+    {
+      "description": "a boolean list item is a type error, not a string",
+      "form": "list",
+      "value": ["a", false],
+      "error": "type_error"
+    },
+    {
+      "description": "a mapping list item is a type error",
+      "form": "list",
+      "value": ["a", {}],
+      "error": "type_error"
+    },
+    {
+      "description": "a nested list item is a type error",
+      "form": "list",
+      "value": ["a", []],
+      "error": "type_error"
+    },
+    {
+      "description": "an absent comma-separated property is not set",
+      "form": "comma-separated",
+      "expected": null
+    },
+    {
+      "description": "a null comma-separated property is not set",
+      "form": "comma-separated",
+      "value": null,
+      "expected": null
+    },
+    {
+      "description": "a comma-separated property uses the shared parsing rules",
+      "form": "comma-separated",
+      "value": " a,, b, ",
+      "expected": ["a", "b"]
+    },
+    {
+      "description": "a comma-separated property can be set to an empty list",
+      "form": "comma-separated",
+      "value": ",",
+      "expected": []
+    },
+    {
+      "description": "a number is a type error for a comma-separated property",
+      "form": "comma-separated",
+      "value": 42,
+      "error": "type_error"
+    },
+    {
+      "description": "a boolean is a type error for a comma-separated property",
+      "form": "comma-separated",
+      "value": false,
+      "error": "type_error"
+    },
+    {
+      "description": "a mapping is a type error for a comma-separated property",
+      "form": "comma-separated",
+      "value": {},
+      "error": "type_error"
+    },
+    {
+      "description": "a list is a type error for a comma-separated property",
+      "form": "comma-separated",
+      "value": [],
+      "error": "type_error"
+    }
+  ]
+}

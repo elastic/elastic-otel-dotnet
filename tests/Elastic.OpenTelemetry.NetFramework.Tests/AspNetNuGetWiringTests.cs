@@ -20,7 +20,7 @@ namespace Elastic.OpenTelemetry.NetFramework.Tests;
 
 /// <summary>
 /// The NuGet install on .NET Framework. Contrib ASP.NET instrumentation registration is gated by assembly scanning,
-/// whereas EDOT's header capture options configurator is registered independently under the capture/OpAMP condition.
+/// whereas EDOT's HTTP capture options configurator is registered independently under the capture/OpAMP condition.
 /// </summary>
 public class AspNetNuGetWiringTests
 {
@@ -61,6 +61,7 @@ public class AspNetNuGetWiringTests
 			SkipInstrumentationAssemblyScanning = edotOptions.SkipInstrumentationAssemblyScanning,
 			AdditionalLogger = logger,
 			HttpServer = edotOptions.HttpServer,
+			CaptureBody = edotOptions.CaptureBody,
 			OpAmpClientOptions = edotOptions.OpAmpClientOptions
 		}).WithTracing();
 		after?.Invoke(services);
@@ -135,6 +136,27 @@ public class AspNetNuGetWiringTests
 
 		Assert.True(harness.InstrumentationRegistered);
 		Assert.Equal(0, harness.Installed);
+	}
+
+	[Fact]
+	public void BodyCaptureOnly_InstallsTheEnrichers_WhichKeepAndRemoveTheRequestState()
+	{
+		using var harness = Build(new ElasticOpenTelemetryOptions { CaptureBody = new() { Enabled = true } });
+
+		Assert.Equal(1, harness.Installed);
+		Assert.NotNull(harness.Options.EnrichWithHttpRequest);
+		Assert.NotNull(harness.Options.EnrichWithHttpResponse);
+
+		var stateProperty = harness.Components.HttpServerCapture.RequestBodyStatePropertyName;
+		var activity = NewActivity();
+
+		harness.Options.EnrichWithHttpRequest!(activity, new FakeRequest(new NameValueCollection { { "Content-Type", "application/json" } }, "application/json"));
+		Assert.NotNull(activity.GetCustomProperty(stateProperty));
+
+		// No HttpContext.Current here, so nothing is read or attached, but the state is removed.
+		harness.Options.EnrichWithHttpResponse!(activity, new FakeResponse([]));
+		Assert.Null(activity.GetCustomProperty(stateProperty));
+		Assert.Null(activity.GetTagItem("http.request.body.content"));
 	}
 
 	[Fact]
@@ -317,7 +339,7 @@ public class AspNetNuGetWiringTests
 	{
 		using var harness = Build(Capture(true));
 
-		var exception = Record.Exception(() => AspNetInstrumentation.ChainHeaderCaptureEnrichers(new ThrowingOptions(), harness.Components));
+		var exception = Record.Exception(() => AspNetInstrumentation.ChainAspNetHttpCaptureEnrichers(new ThrowingOptions(), harness.Components));
 
 		Assert.Null(exception);
 		Assert.Single(harness.Logger.WithEventId(246));
@@ -339,7 +361,16 @@ public class AspNetNuGetWiringTests
 		public Action<Activity, HttpResponseBase>? EnrichWithHttpResponse { get; set; }
 	}
 
-	private sealed class FakeRequest(NameValueCollection headers) : HttpRequestBase
+	private sealed class FakeRequest(NameValueCollection headers, string? contentType = null) : HttpRequestBase
+	{
+		public override NameValueCollection Headers => headers;
+
+		public override string? ContentType { get => contentType; set => throw new NotSupportedException(); }
+
+		public override int ContentLength => 0;
+	}
+
+	private sealed class FakeResponse(NameValueCollection headers) : HttpResponseBase
 	{
 		public override NameValueCollection Headers => headers;
 	}

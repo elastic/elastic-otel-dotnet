@@ -206,6 +206,26 @@ The Elastic APM .NET agent's [`CaptureHeaders`](apm-agent-dotnet://reference/con
 * Attribute names change from `context.request.headers.<name>` and `context.response.headers.<name>` to the OpenTelemetry semantic convention attributes `http.request.header.<name>` and `http.response.header.<name>`, with lower-case names and string-array values.
 * Headers of outgoing HTTP requests were never captured by the Elastic APM .NET agent and are not captured by EDOT .NET either.
 
+### HTTP request body capture
+
+The Elastic APM .NET agent's [`CaptureBody`](apm-agent-dotnet://reference/config-http.md#config-capture-body) and [`CaptureBodyContentTypes`](apm-agent-dotnet://reference/config-http.md#config-capture-body-content-types) options map to the EDOT .NET [request body capture options](/reference/edot-dotnet/configuration.md#http-request-body-capture) as follows:
+
+| Elastic APM .NET agent | EDOT .NET |
+|---|---|
+| `CaptureBody=off` | `ELASTIC_OTEL_CAPTURE_BODY_ENABLED=false` (the default) |
+| `CaptureBody=transactions` or `CaptureBody=all` | `ELASTIC_OTEL_CAPTURE_BODY_ENABLED=true` |
+| `CaptureBody=errors` | No equivalent. Bodies are captured on every recorded server span, not only for errors. |
+| `CaptureBodyContentTypes` | `ELASTIC_OTEL_CAPTURE_BODY_HTTP_MEDIA_TYPES` |
+
+Other differences:
+
+* The attribute changes from `context.request.body` to `http.request.body.content`.
+* Content type patterns keep their meaning: classic patterns such as `application/json*` and `text/*` are accepted unchanged and match the same media types. The default list differs. It adds structured-suffix types such as `application/problem+json` and YAML, and it does not include `application/x-www-form-urlencoded`.
+* The classic agent rebuilt form bodies from the parsed form and replaced the values of fields matching `SanitizeFieldNames` with `[REDACTED]`. EDOT .NET captures the raw body without redaction. If you add a pattern that matches form bodies, fields such as passwords are captured in clear text, and EDOT .NET logs a warning.
+* The size limit is `ELASTIC_OTEL_CAPTURE_BODY_MAX_SIZE`, in bytes before decoding, with a default of 1024 bytes. A zero or negative value falls back to the default with a warning. It does not turn capture off.
+* Bodies are decoded with their declared charset. A body that is not valid in its charset is captured up to the first invalid byte sequence, or not at all, rather than decoded with replacement characters. `multipart/*` bodies and compressed bodies are never captured.
+* On ASP.NET Core, EDOT .NET observes application reads, including reader and pipe read-ahead, without reading the body itself or turning on synchronous I/O. On ASP.NET (.NET Framework), it rereads the available buffered prefix, which can include bytes the application did not consume. A body that the application never read, or read without buffering, is not captured. Framework capture is best effort: obtaining the buffer can retry a failed body load or run a request filter, with work outside the capture size limit.
+
 ### Limitations
 
 Elastic APM Agent includes several features that are not currently supported when using EDOT .NET. Each of these are being assessed and may be included in contributions to OpenTelemetry or as value-add features of EDOT .NET in future releases.

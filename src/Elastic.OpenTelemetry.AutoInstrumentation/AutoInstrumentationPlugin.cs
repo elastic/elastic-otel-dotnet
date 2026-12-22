@@ -153,11 +153,11 @@ public class AutoInstrumentationPlugin :
 
 #if NETFRAMEWORK
 	/// <summary>
-	/// Chains the Elastic HTTP header capture enrichers onto the ASP.NET trace instrumentation options.
+	/// Chains the Elastic HTTP header and request body capture enrichers onto the ASP.NET trace instrumentation options.
 	/// </summary>
 	/// <remarks>
 	/// The auto-instrumentation assigns its own header enrichers before invoking this hook, so they always run
-	/// first. The options are left untouched unless header capture is configured or OpAMP is enabled.
+	/// first. The options are left untouched unless header or request body capture is configured or OpAMP is enabled.
 	/// </remarks>
 	/// <param name="options">ASP.NET trace instrumentation options.</param>
 	public void ConfigureTracesOptions(AspNetTraceInstrumentationOptions options)
@@ -175,15 +175,15 @@ public class AutoInstrumentationPlugin :
 
 			options.EnrichWithHttpRequest = AspNetHttpCapture.CreateRequestEnricher(Components.HttpServerCapture, logger, priorRequestEnricher);
 			options.EnrichWithHttpResponse = AspNetHttpCapture.CreateResponseEnricher(Components.HttpServerCapture, logger, priorResponseEnricher,
-				AspNetHttpCapture.UsingIntegratedPipeline);
+				AspNetHttpCapture.UsingIntegratedPipeline, AspNetHttpCapture.CurrentContext);
 
-			logger.LogAspNetHeaderCaptureDelegatesInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
+			logger.LogAspNetHttpCaptureEnrichersInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
 		}
 		catch (Exception ex)
 		{
 			try
 			{
-				logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex);
+				logger.LogAspNetHttpCaptureEnricherInstallationFailed(ex);
 			}
 			catch
 			{
@@ -195,13 +195,13 @@ public class AutoInstrumentationPlugin :
 
 #if NET
 	/// <summary>
-	/// Chains the Elastic HTTP header capture enrichers onto the ASP.NET Core trace instrumentation options.
+	/// Chains the Elastic HTTP header and request body capture enrichers onto the ASP.NET Core trace instrumentation options.
 	/// </summary>
 	/// <remarks>
 	/// The auto-instrumentation assigns its own header enrichers before invoking this hook, so they always run first. The
 	/// hook is only invoked once ASP.NET Core is loaded. The enrichers capture onto the Activity the instrumentation exports,
-	/// including one it creates in place of the hosting Activity. The options are left untouched unless header capture is
-	/// configured or OpAMP is enabled.
+	/// including one it creates in place of the hosting Activity. The options are left untouched unless header or request
+	/// body capture is configured or OpAMP is enabled.
 	/// </remarks>
 	/// <param name="options">ASP.NET Core trace instrumentation options.</param>
 	public void ConfigureTracesOptions(AspNetCoreTraceInstrumentationOptions options)
@@ -227,7 +227,7 @@ public class AutoInstrumentationPlugin :
 		{
 			try
 			{
-				logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex);
+				logger.LogAspNetCoreHttpCaptureEnricherInstallationFailed(ex);
 			}
 			catch
 			{

@@ -9,6 +9,7 @@ using Elastic.OpenTelemetry.Configuration.Instrumentations;
 using Elastic.OpenTelemetry.Configuration.Parsers;
 using Elastic.OpenTelemetry.Core;
 using Elastic.OpenTelemetry.Diagnostics;
+using Elastic.OpenTelemetry.Instrumentation.Http;
 using Elastic.OpenTelemetry.SemanticConventions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -38,6 +39,10 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 {
 	internal const string HttpServerCaptureRequestHeadersKey = "HttpServer:CaptureRequestHeaders";
 	internal const string HttpServerCaptureResponseHeadersKey = "HttpServer:CaptureResponseHeaders";
+	internal const string CaptureBodyEnabledKey = "CaptureBody:Enabled";
+	internal const string CaptureBodyScopesKey = "CaptureBody:Scopes";
+	internal const string CaptureBodyMaxSizeKey = "CaptureBody:MaxSize";
+	internal const string CaptureBodyHttpMediaTypesKey = "CaptureBody:HttpMediaTypes";
 
 	internal static CompositeElasticOpenTelemetryOptions DefaultOptions = new();
 
@@ -322,6 +327,26 @@ internal sealed class CompositeElasticOpenTelemetryOptions
 	/// The effective normalised response header names to capture; <c>null</c> when no source set the value.
 	/// </summary>
 	internal string[]? HttpServerCaptureResponseHeaders => Cell(ConfigSettings.HttpServerCaptureResponseHeaders).Value;
+
+	/// <summary>
+	/// The effective <c>capture_body</c> <c>enabled</c> value.
+	/// </summary>
+	internal bool CaptureBodyEnabled => Cell(ConfigSettings.CaptureBodyEnabled).Value ?? false;
+
+	/// <summary>
+	/// The effective <c>capture_body</c> scope patterns.
+	/// </summary>
+	internal string[] CaptureBodyScopes => Cell(ConfigSettings.CaptureBodyScopes).Value ?? RequestBodyCaptureSettings.DefaultScopes;
+
+	/// <summary>
+	/// The effective <c>capture_body</c> maximum size in bytes.
+	/// </summary>
+	internal int CaptureBodyMaxSize => Cell(ConfigSettings.CaptureBodyMaxSize).Value ?? RequestBodyCaptureSettings.DefaultMaxSize;
+
+	/// <summary>
+	/// The effective normalised <c>capture_body</c> media type patterns.
+	/// </summary>
+	internal string[] CaptureBodyHttpMediaTypes => Cell(ConfigSettings.CaptureBodyHttpMediaTypes).Value ?? RequestBodyCaptureSettings.DefaultHttpMediaTypes;
 
 	/// <summary>
 	/// Diagnostics recorded while parsing this instance's sources.

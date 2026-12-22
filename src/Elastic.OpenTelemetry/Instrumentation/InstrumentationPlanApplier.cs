@@ -63,16 +63,16 @@ internal static class InstrumentationPlanApplier
 						AspNetInstrumentation.AddAspNetCore(tracer, builderState);
 					break;
 #if NET
-				case InstrumentationStepKind.ConfigureAspNetCoreHeaderCapture when builder is TracerProviderBuilder tracer:
-					AspNetInstrumentation.ConfigureAspNetCoreHeaderCapture(tracer, builderState);
+				case InstrumentationStepKind.ConfigureAspNetCoreHttpCapture when builder is TracerProviderBuilder tracer:
+					AspNetInstrumentation.ConfigureAspNetCoreHttpCapture(tracer, builderState);
 					break;
 #endif
 #if NETFRAMEWORK
 				case InstrumentationStepKind.AddAspNetTraceInstrumentation when builder is TracerProviderBuilder tracer:
 					AspNetInstrumentation.AddAspNet(tracer, builderState);
 					break;
-				case InstrumentationStepKind.ConfigureAspNetHeaderCapture when builder is TracerProviderBuilder tracer:
-					AspNetInstrumentation.ConfigureHeaderCapture(tracer, builderState);
+				case InstrumentationStepKind.ConfigureAspNetHttpCapture when builder is TracerProviderBuilder tracer:
+					AspNetInstrumentation.ConfigureAspNetHttpCapture(tracer, builderState);
 					break;
 #endif
 				default:

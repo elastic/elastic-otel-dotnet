@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Elastic.OpenTelemetry.Configuration;
 using Elastic.OpenTelemetry.Core;
+using Elastic.OpenTelemetry.Instrumentation.Http;
 using Microsoft.Extensions.Logging;
 
 #if NET || NETSTANDARD2_1
@@ -195,7 +196,7 @@ internal static partial class LoggerMessages
 	internal static partial void LogHttpServerCaptureConfigured(this ILogger logger, LogLevel level, string captureState, string requestHeaders, string responseHeaders);
 
 	[LoggerMessage(EventId = 231, EventName = "HttpServerCaptureAttached", Level = LogLevel.Debug, Message = "Discovered the 'Microsoft.AspNetCore' diagnostic listener " +
-		"and subscribed the HTTP server header capture observer.")]
+		"and subscribed the HTTP server header and request body capture observer.")]
 	internal static partial void LogHttpServerCaptureAttached(this ILogger logger);
 
 	[LoggerMessage(EventId = 232, EventName = "HttpServerCaptureCredentialHeader", Level = LogLevel.Warning, Message = "HTTP header capture is configured for the " +
@@ -212,53 +213,75 @@ internal static partial class LoggerMessages
 
 	[LoggerMessage(EventId = 235, EventName = "HttpServerCaptureUnsupportedTarget", Level = LogLevel.Warning, Message = "HTTP capture settings are configured, " +
 		"but this application uses the {TargetFramework} build of the Elastic Distribution of OpenTelemetry .NET, which does not support HTTP capture. " +
-		"No HTTP headers will be captured. HTTP capture requires .NET 10 or later, or .NET Framework 4.6.2 or later.")]
+		"No HTTP headers or request bodies will be captured. HTTP capture requires .NET 10 or later, or .NET Framework 4.6.2 or later.")]
 	internal static partial void LogHttpServerCaptureUnsupportedTarget(this ILogger logger, string targetFramework);
 
 	[LoggerMessage(EventId = 236, EventName = "AspNetResponseHeaderCaptureUnavailable", Level = LogLevel.Warning, Message = "ASP.NET response header capture " +
 		"is skipped because the IIS pipeline is not running in integrated mode. Request headers are still captured.")]
 	internal static partial void LogAspNetResponseHeaderCaptureUnavailable(this ILogger logger);
 
-	[LoggerMessage(EventId = 237, EventName = "AspNetHeaderCaptureDelegatesInstalled", Level = LogLevel.Debug, Message = "Installed ASP.NET header capture enrichers. " +
+	[LoggerMessage(EventId = 237, EventName = "AspNetHeaderCaptureDelegatesInstalled", Level = LogLevel.Debug, Message = "Installed ASP.NET header and request body capture enrichers. " +
 		"Chained an existing request enricher: {ChainedRequestEnricher}. Chained an existing response enricher: {ChainedResponseEnricher}.")]
-	internal static partial void LogAspNetHeaderCaptureDelegatesInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
+	internal static partial void LogAspNetHttpCaptureEnrichersInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
 
-	[LoggerMessage(EventId = 238, EventName = "HttpServerCaptureHandlerFailed", Level = LogLevel.Warning, Message = "HTTP header capture failed. " +
+	[LoggerMessage(EventId = 238, EventName = "HttpServerCaptureHandlerFailed", Level = LogLevel.Warning, Message = "HTTP server header or request body capture failed. " +
 		"The request is unaffected; further capture failures are not logged.")]
 	internal static partial void LogHttpServerCaptureHandlerFailed(this ILogger logger, Exception exception);
 
-	[LoggerMessage(EventId = 239, EventName = "HttpServerCaptureConflictingPolicy", Level = LogLevel.Warning, Message = "The HTTP header capture policy of " +
-		"components '{InstanceId}' (request headers [{RequestHeaders}], response headers [{ResponseHeaders}]) differs from the live components '{OtherInstanceId}' " +
-		"(request headers [{OtherRequestHeaders}], response headers [{OtherResponseHeaders}]). Only one capture policy per process is supported. Providers " +
-		"observing the same server span can export the union of both policies' headers; this warning neither enforces nor isolates either policy.")]
+	[LoggerMessage(EventId = 239, EventName = "HttpServerCaptureConflictingPolicy", Level = LogLevel.Warning, Message = "The HTTP server header and request body capture policy of " +
+		"components '{InstanceId}' (request headers [{RequestHeaders}], response headers [{ResponseHeaders}], request body {RequestBody}) differs from the live " +
+		"components '{OtherInstanceId}' (request headers [{OtherRequestHeaders}], response headers [{OtherResponseHeaders}], request body {OtherRequestBody}). " +
+		"Only one capture policy per process is supported. Providers observing the same server span can export the union of both policies' headers, and the " +
+		"request body under either policy; this warning neither enforces nor isolates either policy.")]
 	internal static partial void LogHttpServerCaptureConflictingPolicy(this ILogger logger, Guid instanceId, string requestHeaders, string responseHeaders,
-		Guid otherInstanceId, string otherRequestHeaders, string otherResponseHeaders);
+		string requestBody, Guid otherInstanceId, string otherRequestHeaders, string otherResponseHeaders, string otherRequestBody);
 
 	[LoggerMessage(EventId = 240, EventName = "AspNetCoreHeaderCaptureEnrichersInstalled", Level = LogLevel.Debug, Message = "Installed ASP.NET Core header " +
-		"capture enrichers. Chained an existing request enricher: {ChainedRequestEnricher}. Chained an existing response enricher: {ChainedResponseEnricher}.")]
-	internal static partial void LogAspNetCoreHeaderCaptureEnrichersInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
+		"and request body capture enrichers. Chained an existing request enricher: {ChainedRequestEnricher}. Chained an existing response enricher: {ChainedResponseEnricher}.")]
+	internal static partial void LogAspNetCoreHttpCaptureEnrichersInstalled(this ILogger logger, bool chainedRequestEnricher, bool chainedResponseEnricher);
 
 	[LoggerMessage(EventId = 241, EventName = "AspNetCoreHeaderCaptureEnricherInstallationFailed", Level = LogLevel.Warning, Message = "Failed to install the " +
-		"ASP.NET Core header capture enrichers. Headers are still captured from the hosting events, but one direction can be missing when the ASP.NET Core " +
-		"instrumentation replaces the hosting span, for example for a new root span or a non-W3C propagator.")]
-	internal static partial void LogAspNetCoreHeaderCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
+		"ASP.NET Core header and request body capture enrichers. Headers and request bodies are still captured from the hosting events, but request headers, or response headers " +
+		"and the request body, can be missing when the ASP.NET Core instrumentation replaces the hosting span, for example for a new root span or a non-W3C propagator.")]
+	internal static partial void LogAspNetCoreHttpCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
 
 	[LoggerMessage(EventId = 245, EventName = "AspNetCoreExceptionEnricherConfigurationFailed", Level = LogLevel.Error,
 		Message = "Failed to configure the ASP.NET Core exception enricher.")]
 	internal static partial void LogAspNetCoreExceptionEnricherConfigurationFailed(this ILogger logger, Exception exception);
 
 	[LoggerMessage(EventId = 246, EventName = "AspNetHeaderCaptureEnricherInstallationFailed", Level = LogLevel.Error,
-		Message = "Failed to install ASP.NET header capture enrichers.")]
-	internal static partial void LogAspNetHeaderCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
+		Message = "Failed to install ASP.NET header and request body capture enrichers.")]
+	internal static partial void LogAspNetHttpCaptureEnricherInstallationFailed(this ILogger logger, Exception exception);
 
-	[LoggerMessage(EventId = 247, EventName = "HttpServerCaptureUnexpectedPayload", Level = LogLevel.Debug, Message = "HTTP header capture skipped an ASP.NET Core " +
-		"hosting event because its payload type '{PayloadType}' is not the expected HttpContext type '{ExpectedType}'. No headers are captured for such events; " +
+	[LoggerMessage(EventId = 247, EventName = "HttpServerCaptureUnexpectedPayload", Level = LogLevel.Debug, Message = "HTTP server header and request body capture skipped an ASP.NET Core " +
+		"hosting event because its payload type '{PayloadType}' is not the expected HttpContext type '{ExpectedType}'. No headers or bodies are captured for such events; " +
 		"further occurrences are not logged.")]
 	internal static partial void LogHttpServerCaptureUnexpectedPayload(this ILogger logger, string payloadType, string expectedType);
 
 	[LoggerMessage(EventId = 248, EventName = "HttpServerCaptureAsteriskIsLiteral", Level = LogLevel.Warning, Message = "The header name '{HeaderName}' configured in " +
 		"'{SettingKey}' from [{Source}] contains '*', which is not a wildcard. It only matches a header with exactly that name; list each header name to capture.")]
 	internal static partial void LogHttpServerCaptureAsteriskIsLiteral(this ILogger logger, string headerName, string settingKey, ConfigSource source);
+
+	[LoggerMessage(EventId = 250, EventName = "HttpServerBodyCaptureConfigured", Message = "HTTP request body capture is {CaptureState}. " +
+		"Enabled: {Enabled}. Scopes: [{Scopes}]. Max size: {MaxSize} bytes. HTTP media types: [{HttpMediaTypes}].")]
+	internal static partial void LogHttpServerBodyCaptureConfigured(this ILogger logger, LogLevel level, string captureState, bool enabled, string scopes,
+		int maxSize, string httpMediaTypes);
+
+	[LoggerMessage(EventId = 251, EventName = "HttpServerBodyCaptureInvalidSetting", Level = LogLevel.Warning, Message = "Ignoring the value '{Value}' configured " +
+		"in '{SettingKey}' from [{Source}] because it is not {AcceptedValues}. The value from a lower-precedence source, or the default, applies.")]
+	internal static partial void LogHttpServerBodyCaptureInvalidSetting(this ILogger logger, string value, string settingKey, ConfigSource source, string acceptedValues);
+
+	[LoggerMessage(EventId = 252, EventName = "HttpServerBodyCaptureInvalidMediaType", Level = LogLevel.Warning, Message = "Ignoring the media type pattern " +
+		"'{Pattern}' configured in '{SettingKey}' from [{Source}] because it can never match a request: {Reason}.")]
+	internal static partial void LogHttpServerBodyCaptureInvalidMediaType(this ILogger logger, string pattern, string settingKey, ConfigSource source, string reason);
+
+	[LoggerMessage(EventId = 253, EventName = "HttpServerBodyCaptureSkipped", Level = LogLevel.Debug, Message = "HTTP request body capture skipped a request: {Reason}.")]
+	internal static partial void LogHttpServerBodyCaptureSkipped(this ILogger logger, RequestBodyCaptureSkipReason reason);
+
+	[LoggerMessage(EventId = 254, EventName = "HttpServerBodyCaptureFormMediaType", Level = LogLevel.Warning, Message = "HTTP request body capture matches the " +
+		"form media type 'application/x-www-form-urlencoded'. Form bodies are captured as raw text with no redaction of field values such as passwords or tokens. " +
+		"Remove the matching pattern from the HTTP media types unless storing these values is intended.")]
+	internal static partial void LogHttpServerBodyCaptureFormMediaType(this ILogger logger);
 
 
 

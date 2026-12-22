@@ -87,7 +87,7 @@ public class MsBuildEvaluationTests
 	}
 
 	/// <summary>
-	/// HTTP header capture reaches ASP.NET Core through unsafe accessors, so no target of the shipped projects may
+	/// HTTP header and request body capture reach ASP.NET Core through unsafe accessors, so no target of the shipped projects may
 	/// reference the ASP.NET Core shared framework.
 	/// </summary>
 	[Theory]

@@ -65,12 +65,12 @@ internal enum InstrumentationStepKind
 	AddAspNetTraceInstrumentation,
 
 	/// <summary>
-	/// Configures request and response header capture for ASP.NET on .NET Framework.
+	/// Configures request and response header capture, and request body capture, for ASP.NET on .NET Framework.
 	/// </summary>
-	ConfigureAspNetHeaderCapture,
+	ConfigureAspNetHttpCapture,
 
 	/// <summary>
-	/// Configures request and response header capture for ASP.NET Core on modern .NET.
+	/// Configures request and response header capture, and request body capture, for ASP.NET Core on modern .NET.
 	/// </summary>
-	ConfigureAspNetCoreHeaderCapture
+	ConfigureAspNetCoreHttpCapture
 }

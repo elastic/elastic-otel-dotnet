@@ -311,6 +311,139 @@ Request headers appear on the server span as `http.request.header.<name>` and re
 * With zero-code instrumentation, avoid configuring the same header through both Elastic and OpenTelemetry header capture settings. OpenTelemetry's value takes precedence.
 * Header capture settings cannot yet be managed through central configuration.
 
+### HTTP request body capture
+
+EDOT .NET can record the body of incoming server HTTP requests as the `http.request.body.content` attribute on the server span, for ASP.NET Core and ASP.NET (.NET Framework), in both the NuGet and the zero-code (profiler) installation. Capture is off by default.
+
+Request body capture requires .NET 10 or later, or .NET Framework 4.6.2 or later. The option names and capture rules follow the cross-EDOT specification for HTTP request body capture, except for the ASP.NET (.NET Framework) side effects described below.
+
+:::{important}
+Captured body text is exported without redaction. Request bodies often hold personal data, credentials and tokens. Only turn capture on where the captured content is safe to store, and apply any redaction you require before export or storage. Changing the application's parsed body does not redact bytes that EDOT .NET has already captured. Form bodies (`application/x-www-form-urlencoded`) are not captured by default. When you add a pattern that matches them, form content, including fields such as passwords, can be captured as raw text, and EDOT .NET logs a warning.
+:::
+
+What is captured:
+
+* EDOT .NET captures a prefix of up to `CaptureBody.MaxSize` bytes. On ASP.NET Core it observes reads through the request stream without reading ahead itself; application readers and pipes can read ahead. On ASP.NET (.NET Framework) it rereads the available buffered body at request end, which can include bytes the application did not consume. A body the application never reads is not captured.
+* The body is decoded with the `charset` of the `Content-Type` header, or UTF-8 when there is none. UTF-8 and ISO-8859-1 are always supported, as are the other encodings available to the runtime (UTF-16, UTF-32 and US-ASCII on .NET 10 and later). Decoding is strict: the captured text ends before the first byte sequence that is not valid in the charset, and no replacement characters are added. When the body is truncated at `MaxSize`, a character cut by the truncation is dropped, so the captured text can be shorter than `MaxSize` bytes.
+* Only requests whose media type matches `CaptureBody.HttpMediaTypes` are captured. `multipart/*` bodies are never captured. A body with a `Content-Encoding` other than `identity`, such as a compressed body, is not captured. A request with a missing or invalid `Content-Type`, an unsupported charset or an empty body is not captured.
+* The body is captured only on spans that are recording. Requests that are sampled out are not buffered.
+* EDOT .NET never overwrites an attribute that is already present on the span.
+
+Requirements and limitations:
+
+* The body is added when the request ends, so it is not available to samplers.
+* Capturing bodies does not register server instrumentation. Your application must still trace incoming requests, as for [HTTP header capture](#http-header-capture). As for header capture, if you customize the `EnrichWithHttpRequest` or `EnrichWithHttpResponse` callbacks after configuring EDOT .NET, call the previous callback to preserve body capture.
+* ASP.NET Core: EDOT .NET wraps the request body stream when the request starts and keeps a copy of the first bytes read through it. Bytes read ahead by readers or by the request pipe are captured too, so a capture can include bytes the application did not process. Applications that call `EnableBuffering` are supported: the bytes are captured on the first read. The buffer is rented from the shared array pool and returned, cleared, when the response completes. Request decompression is not supported: compressed bodies are skipped.
+* ASP.NET (.NET Framework): EDOT .NET reads the available buffered prefix when the request ends, after the application has accessed `Request.InputStream` or `Request.Form` (as MVC model binding does), or when System.Web has persisted content read through `GetBufferedInputStream`. Persisted content can be partial, including after a buffered stream was disposed or failed. A body read with `GetBufferlessInputStream`, or never read, is not captured. EDOT .NET restores the stream position after its read and does not close the stream.
+
+:::{important}
+ASP.NET (.NET Framework) capture is best effort and deviates from the cross-EDOT rule that capture must not cause application side effects. Obtaining `InputStream` at request end can retry an earlier failed body load or execute an installed request filter. `CaptureBody.MaxSize` bounds EDOT .NET's subsequent copy, not the I/O, allocations or CPU used by that System.Web getter or filter. ASP.NET Core capture does not perform this extra read.
+:::
+
+The central configuration keys `capture_body_enabled`, `capture_body_scopes`, `capture_body_max_size` and `capture_body_http_media_types` are reserved for these settings but are not yet applied by central configuration.
+
+#### `CaptureBody.Enabled`
+
+* Type: Boolean (`true` or `false`)
+* Default: `false`
+
+Turns request body capture on. Only `true` and `false` are accepted, in any letter case. Any other value, including `1` and `0`, is ignored with a warning, as if the setting were not set.
+
+| Configuration method | Key |
+|---|---|
+| Environment variable | `ELASTIC_OTEL_CAPTURE_BODY_ENABLED` |
+| `IConfiguration` integration | `Elastic:OpenTelemetry:CaptureBody:Enabled` |
+| Options | `ElasticOpenTelemetryOptions.CaptureBody.Enabled` |
+
+#### `CaptureBody.Scopes`
+
+* Type: List of scope patterns
+* Default: `http.server.request`
+
+The kinds of body to capture. EDOT .NET supports one scope, `http.server.request`, the body of incoming HTTP requests. Patterns can use the `*` and `?` wildcards and are case-sensitive, so `http.*` and `*` also select it. An explicit empty list turns capture off; JSON `[]` is treated as not set instead, as explained under [Setting the body capture options](#setting-the-body-capture-options).
+
+| Configuration method | Key |
+|---|---|
+| Environment variable | `ELASTIC_OTEL_CAPTURE_BODY_SCOPES` |
+| `IConfiguration` integration | `Elastic:OpenTelemetry:CaptureBody:Scopes` |
+| Options | `ElasticOpenTelemetryOptions.CaptureBody.Scopes` |
+
+#### `CaptureBody.MaxSize`
+
+* Type: Integer (bytes)
+* Default: `1024`
+
+The maximum number of body bytes captured, before decoding. The value must be 1 or more. A zero, negative or unparseable value is ignored with a warning, as if the setting were not set; it does not turn capture off. Use `CaptureBody.Enabled` for that. The limit applies to the captured bytes, not to the decoded text or to the memory used while capturing, and backends and exporters can apply their own attribute length limits.
+
+| Configuration method | Key |
+|---|---|
+| Environment variable | `ELASTIC_OTEL_CAPTURE_BODY_MAX_SIZE` |
+| `IConfiguration` integration | `Elastic:OpenTelemetry:CaptureBody:MaxSize` |
+| Options | `ElasticOpenTelemetryOptions.CaptureBody.MaxSize` |
+
+#### `CaptureBody.HttpMediaTypes`
+
+* Type: List of media type patterns
+* Default: `text/*`, `*/json`, `*+json`, `*/xml`, `*+xml`, `*/yaml`, `*+yaml`
+
+The media types of the bodies to capture, matched against the media type of the `Content-Type` header without its parameters. Patterns can use the `*` and `?` wildcards and are matched case-insensitively. There is no implicit structured-suffix matching: `application/json` matches only `application/json`, and `*+json` matches `application/problem+json`. Patterns that can never match a media type are ignored with a warning: patterns with parameters (`;`), spaces or non-ASCII characters, patterns without a `/` or wildcard, and patterns that only match `multipart/*`. An explicit empty list turns capture off; JSON `[]` is treated as not set instead.
+
+| Configuration method | Key |
+|---|---|
+| Environment variable | `ELASTIC_OTEL_CAPTURE_BODY_HTTP_MEDIA_TYPES` |
+| `IConfiguration` integration | `Elastic:OpenTelemetry:CaptureBody:HttpMediaTypes` |
+| Options | `ElasticOpenTelemetryOptions.CaptureBody.HttpMediaTypes` |
+
+#### Setting the body capture options
+
+Environment variables take comma-separated lists. As for the header lists, an empty value is treated as not set, and `,` sets an empty list:
+
+```sh
+export ELASTIC_OTEL_CAPTURE_BODY_ENABLED=true
+export ELASTIC_OTEL_CAPTURE_BODY_MAX_SIZE=4096
+export ELASTIC_OTEL_CAPTURE_BODY_HTTP_MEDIA_TYPES="application/json,*+json"
+```
+
+In `IConfiguration`, lists can be arrays or comma-separated strings:
+
+:::{important}
+An empty JSON array (`[]`), an empty string and an absent value are all treated as not set. With `CaptureBody.Enabled=true`, setting `Scopes` or `HttpMediaTypes` to `[]` therefore leaves their non-empty defaults in effect; it does **not** disable capture, even with a single configuration provider.
+
+To disable capture, set `CaptureBody.Enabled=false`. To set an explicit empty list, use `"Scopes": ","` or `"HttpMediaTypes": ","`, use `,` in the corresponding environment variable, or assign an empty list through `CaptureBodyOptions` in code. The usual source precedence still applies. For layered `IConfiguration` providers, use comma-separated strings consistently: a scalar cannot remove array children from another provider.
+:::
+
+```json
+{
+  "Elastic": {
+    "OpenTelemetry": {
+      "CaptureBody": {
+        "Enabled": true,
+        "MaxSize": 4096,
+        "HttpMediaTypes": [ "application/json", "*+json" ]
+      }
+    }
+  }
+}
+```
+
+In code, set the options on a new `CaptureBodyOptions` instance:
+
+```csharp
+var options = new ElasticOpenTelemetryOptions
+{
+  CaptureBody = new()
+  {
+    Enabled = true,
+    MaxSize = 4096,
+    HttpMediaTypes = ["application/json", "*+json"]
+  }
+};
+
+builder.AddElasticOpenTelemetry(options);
+```
+
+A value from a higher-precedence source replaces a lower one entirely. Lists are not merged. Media type patterns are lower-cased and de-duplicated. The note on `IConfiguration` arrays under [HTTP header capture](#http-header-capture) also applies to these lists.
+
 ### TLS configuration for OTLP endpoint
 
 To secure the connection to the OTLP endpoint using TLS, you can configure the following environment variables as documented in the [OpenTelemetry OTLP Exporter specification](https://opentelemetry.io/docs/specs/otel/protocol/exporter/):

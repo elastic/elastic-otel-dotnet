@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using Elastic.OpenTelemetry.Instrumentation.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Elastic.OpenTelemetry.Tests.Instrumentation;
 
@@ -94,6 +95,67 @@ public sealed class AspNetCoreAccessorsTests
 		Assert.Same(context.Inner.Response.Headers, AspNetCoreAccessors.ResponseHeaders(context));
 	}
 
+	[Fact]
+	public void BodyCaptureAccessors_BindToTheRunningAspNetCore()
+	{
+		Assert.Null(AspNetCoreAccessors.BodyBindingFailure);
+		Assert.True(AspNetCoreAccessors.IsBodyCaptureAvailable);
+	}
+
+	[Fact]
+	public void BodyCaptureAccessors_ReadAndWriteThroughTheTypedApi()
+	{
+		var context = new DefaultHttpContext();
+		context.Request.ContentType = "application/json; charset=utf-8";
+		var original = context.Request.Body;
+		var replacement = new MemoryStream();
+
+		Assert.Same(original, AspNetCoreAccessors.RequestBody(context));
+		Assert.Equal("application/json; charset=utf-8", AspNetCoreAccessors.RequestContentType(context));
+
+		AspNetCoreAccessors.SetRequestBody(context, replacement);
+		Assert.Same(replacement, context.Request.Body);
+
+		var feature = new object();
+		AspNetCoreAccessors.SetFeature(context, typeof(AspNetCoreAccessorsTests), feature);
+		Assert.Same(feature, context.Features[typeof(AspNetCoreAccessorsTests)]);
+		Assert.Same(feature, AspNetCoreAccessors.Feature(context, typeof(AspNetCoreAccessorsTests)));
+
+		AspNetCoreAccessors.SetFeature(context, typeof(AspNetCoreAccessorsTests), null);
+		Assert.Null(context.Features[typeof(AspNetCoreAccessorsTests)]);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void CanHaveBody_ReadsTheBodyDetectionFeature(bool canHaveBody)
+	{
+		var context = new DefaultHttpContext();
+		context.Features.Set<IHttpRequestBodyDetectionFeature>(new BodyDetection(canHaveBody));
+
+		Assert.Equal(canHaveBody, AspNetCoreAccessors.CanHaveBody(context));
+	}
+
+	[Fact]
+	public void CanHaveBody_IsUnknown_WithoutABodyDetectionFeature() =>
+		Assert.Null(AspNetCoreAccessors.CanHaveBody(new DefaultHttpContext()));
+
+	[Fact]
+	public void OnResponseCompleted_RegistersTheCallbackWithTheResponse()
+	{
+		var completion = new CompletionFeature();
+		var context = new DefaultHttpContext();
+		context.Features.Set<IHttpResponseFeature>(completion);
+		var state = new object();
+		object? received = null;
+
+		AspNetCoreAccessors.OnResponseCompleted(context, s => { received = s; return Task.CompletedTask; }, state);
+
+		var (callback, registeredState) = Assert.Single(completion.Completed);
+		callback(registeredState);
+		Assert.Same(state, received);
+	}
+
 	/// <summary>
 	/// A member that does not exist on the running ASP.NET Core is reported by the null-receiver binding probe.
 	/// </summary>
@@ -152,7 +214,7 @@ public sealed class AspNetCoreAccessorsTests
 	{
 		internal DefaultHttpContext Inner { get; } = new();
 
-		public override Microsoft.AspNetCore.Http.Features.IFeatureCollection Features => Inner.Features;
+		public override IFeatureCollection Features => Inner.Features;
 		public override HttpRequest Request => Inner.Request;
 		public override HttpResponse Response => Inner.Response;
 		public override ConnectionInfo Connection => Inner.Connection;
@@ -164,5 +226,17 @@ public sealed class AspNetCoreAccessorsTests
 		public override string TraceIdentifier { get => Inner.TraceIdentifier; set => Inner.TraceIdentifier = value; }
 		public override ISession Session { get => Inner.Session; set => Inner.Session = value; }
 		public override void Abort() => Inner.Abort();
+	}
+
+	private sealed class BodyDetection(bool canHaveBody) : IHttpRequestBodyDetectionFeature
+	{
+		public bool CanHaveBody { get; } = canHaveBody;
+	}
+
+	private sealed class CompletionFeature : HttpResponseFeature
+	{
+		internal List<(Func<object, Task> Callback, object State)> Completed { get; } = [];
+
+		public override void OnCompleted(Func<object, Task> callback, object state) => Completed.Add((callback, state));
 	}
 }

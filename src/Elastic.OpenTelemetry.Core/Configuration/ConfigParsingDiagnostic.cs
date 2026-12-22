@@ -30,6 +30,28 @@ internal readonly record struct ConfigParsingDiagnostic(ConfigParsingDiagnosticK
 			case ConfigParsingDiagnosticKind.HeaderNameAsteriskIsLiteral:
 				logger.LogHttpServerCaptureAsteriskIsLiteral(Value, SettingKey, Source);
 				break;
+			case ConfigParsingDiagnosticKind.InvalidCaptureBodyEnabled:
+				logger.LogHttpServerBodyCaptureInvalidSetting(Value, SettingKey, Source, "true or false");
+				break;
+			case ConfigParsingDiagnosticKind.InvalidCaptureBodyMaxSize:
+				logger.LogHttpServerBodyCaptureInvalidSetting(Value, SettingKey, Source, "an integer of 1 or more");
+				break;
+			case ConfigParsingDiagnosticKind.MediaTypePatternHasParameters:
+				logger.LogHttpServerBodyCaptureInvalidMediaType(Value, SettingKey, Source,
+					"it contains parameters (';'); patterns match only the media type, without parameters");
+				break;
+			case ConfigParsingDiagnosticKind.MediaTypePatternInvalidCharacter:
+				logger.LogHttpServerBodyCaptureInvalidMediaType(Value, SettingKey, Source,
+					"it contains whitespace, a control character or a non-ASCII character");
+				break;
+			case ConfigParsingDiagnosticKind.MediaTypePatternCannotMatch:
+				logger.LogHttpServerBodyCaptureInvalidMediaType(Value, SettingKey, Source,
+					"it contains neither '/' nor a wildcard");
+				break;
+			case ConfigParsingDiagnosticKind.MediaTypePatternMultipart:
+				logger.LogHttpServerBodyCaptureInvalidMediaType(Value, SettingKey, Source,
+					"multipart bodies are never captured");
+				break;
 		}
 	}
 }

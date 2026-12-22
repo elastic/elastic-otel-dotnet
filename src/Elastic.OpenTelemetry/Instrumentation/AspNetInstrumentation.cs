@@ -170,10 +170,10 @@ internal static class AspNetInstrumentation
 	}
 
 #if NET
-	// Registers one configurator for all named contrib ASP.NET Core options, so that header capture also covers an
-	// instrumentation the application registers itself. It neither resolves the options nor registers or activates the
-	// instrumentation: the configurator only runs when the options are resolved, normally by the instrumentation.
-	internal static void ConfigureAspNetCoreHeaderCapture(TracerProviderBuilder builder, BuilderState builderState)
+	// Registers one configurator for all named contrib ASP.NET Core options, so that server header and request body capture
+	// also covers an instrumentation the application registers itself. It neither resolves the options nor registers or
+	// activates the instrumentation: the configurator only runs when the options are resolved, normally by the instrumentation.
+	internal static void ConfigureAspNetCoreHttpCapture(TracerProviderBuilder builder, BuilderState builderState)
 	{
 		var components = builderState.Components;
 
@@ -214,13 +214,13 @@ internal static class AspNetInstrumentation
 				}
 				catch (Exception ex)
 				{
-					TryLogError(() => logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex));
+					TryLogError(() => logger.LogAspNetCoreHttpCaptureEnricherInstallationFailed(ex));
 				}
 			});
 		}
 		catch (Exception ex)
 		{
-			TryLogError(() => logger.LogAspNetCoreHeaderCaptureEnricherInstallationFailed(ex));
+			TryLogError(() => logger.LogAspNetCoreHttpCaptureEnricherInstallationFailed(ex));
 		}
 	}
 #endif
@@ -229,7 +229,7 @@ internal static class AspNetInstrumentation
 	private const string AspNetAssemblyName = "OpenTelemetry.Instrumentation.AspNet";
 	private const string AspNetOptionsTypeName = "OpenTelemetry.Instrumentation.AspNet.AspNetTraceInstrumentationOptions";
 
-	// Capture options are configured independently by ConfigureHeaderCapture; no EDOT callback is passed
+	// Capture options are configured independently by ConfigureAspNetHttpCapture; no EDOT callback is passed
 	// to contrib here so delegates cannot be wrapped twice.
 	internal static void AddAspNet(TracerProviderBuilder builder, BuilderState builderState)
 	{
@@ -272,7 +272,7 @@ internal static class AspNetInstrumentation
 
 	// Registers one options configurator for the contrib ASP.NET options. It neither resolves the options nor registers or
 	// activates the instrumentation: the configurator only runs when the options are resolved, normally by the instrumentation.
-	internal static void ConfigureHeaderCapture(TracerProviderBuilder builder, BuilderState builderState)
+	internal static void ConfigureAspNetHttpCapture(TracerProviderBuilder builder, BuilderState builderState)
 	{
 		var components = builderState.Components;
 
@@ -300,7 +300,7 @@ internal static class AspNetInstrumentation
 				return;
 			}
 
-			Action<object> configureOptions = options => ChainHeaderCaptureEnrichers(options, components);
+			Action<object> configureOptions = options => ChainAspNetHttpCaptureEnrichers(options, components);
 
 			builder.ConfigureServices(services =>
 			{
@@ -310,13 +310,13 @@ internal static class AspNetInstrumentation
 				}
 				catch (Exception ex)
 				{
-					TryLogError(() => logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex));
+					TryLogError(() => logger.LogAspNetHttpCaptureEnricherInstallationFailed(ex));
 				}
 			});
 		}
 		catch (Exception ex)
 		{
-			TryLogError(() => logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex));
+			TryLogError(() => logger.LogAspNetHttpCaptureEnricherInstallationFailed(ex));
 		}
 	}
 
@@ -343,7 +343,7 @@ internal static class AspNetInstrumentation
 
 	// Runs when the options are resolved. The single NuGet chaining site. Chains rather than replaces any enricher assigned by an earlier
 	// configure callback; a callback registered later that assigns an enricher replaces EDOT's unless it chains too.
-	internal static void ChainHeaderCaptureEnrichers(object options, ElasticOpenTelemetryComponents components)
+	internal static void ChainAspNetHttpCaptureEnrichers(object options, ElasticOpenTelemetryComponents components)
 	{
 		var logger = components.Logger;
 
@@ -364,17 +364,17 @@ internal static class AspNetInstrumentation
 
 			var requestEnricher = AspNetHttpCapture.CreateRequestEnricher(components.HttpServerCapture, logger, priorRequestEnricher);
 			var responseEnricher = AspNetHttpCapture.CreateResponseEnricher(components.HttpServerCapture, logger, priorResponseEnricher,
-				AspNetHttpCapture.UsingIntegratedPipeline);
+				AspNetHttpCapture.UsingIntegratedPipeline, AspNetHttpCapture.CurrentContext);
 
 			requestEnricherProperty.SetValue(options, requestEnricher);
 			responseEnricherProperty.SetValue(options, responseEnricher);
 
-			logger.LogAspNetHeaderCaptureDelegatesInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
+			logger.LogAspNetHttpCaptureEnrichersInstalled(priorRequestEnricher is not null, priorResponseEnricher is not null);
 		}
 		catch (Exception ex)
 		{
 			// Never let EDOT break contrib's options resolution, and so application startup.
-			TryLogError(() => logger.LogAspNetHeaderCaptureEnricherInstallationFailed(ex));
+			TryLogError(() => logger.LogAspNetHttpCaptureEnricherInstallationFailed(ex));
 		}
 	}
 #endif

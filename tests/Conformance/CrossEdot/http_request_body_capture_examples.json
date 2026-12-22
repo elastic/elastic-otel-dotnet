@@ -1,0 +1,293 @@
+{
+  "description": "Example inputs and expected outcomes for HTTP request body capture, to be read with README.md. Each case gives the SDK configuration, the request and the expected result. Request bodies are given either as `body_utf8` (text) or `body_base64` (raw bytes). `expected.content` is the value of `http.request.body.content` when the body is captured.",
+  "default_config": {
+    "enabled": true,
+    "scopes": ["http.server.request"],
+    "max_size": 1024,
+    "http_media_types": [
+      "text/*",
+      "*/json",
+      "*+json",
+      "*/xml",
+      "*+xml",
+      "*/yaml",
+      "*+yaml"
+    ]
+  },
+  "cases": [
+    {
+      "name": "json with explicit utf-8 charset",
+      "request": {
+        "headers": { "Content-Type": "application/json; charset=UTF-8" },
+        "body_utf8": "{\"name\":\"café\"}"
+      },
+      "expected": { "captured": true, "content": "{\"name\":\"café\"}" }
+    },
+    {
+      "name": "json without charset defaults to utf-8",
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": "{\"a\":1}"
+      },
+      "expected": { "captured": true, "content": "{\"a\":1}" }
+    },
+    {
+      "name": "charset parameter without space after semicolon",
+      "request": {
+        "headers": { "Content-Type": "text/html;charset=UTF-8" },
+        "body_utf8": "<p>hi</p>"
+      },
+      "expected": { "captured": true, "content": "<p>hi</p>" }
+    },
+    {
+      "name": "non-utf-8 charset is used to decode",
+      "request": {
+        "headers": { "Content-Type": "text/plain; charset=ISO-8859-1" },
+        "body_base64": "Y2Fm6Q=="
+      },
+      "expected": { "captured": true, "content": "café" },
+      "notes": "bytes 63 61 66 e9 are `café` in ISO-8859-1 and an invalid sequence in UTF-8"
+    },
+    {
+      "name": "media type and parameter names are case-insensitive",
+      "request": {
+        "headers": { "content-type": "Application/JSON; Charset=UTF-8" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": true, "content": "{}" }
+    },
+    {
+      "name": "structured syntax suffix json",
+      "request": {
+        "headers": { "Content-Type": "application/vnd.api+json" },
+        "body_utf8": "{\"data\":[]}"
+      },
+      "expected": { "captured": true, "content": "{\"data\":[]}" }
+    },
+    {
+      "name": "structured syntax suffix xml",
+      "request": {
+        "headers": { "Content-Type": "application/soap+xml; charset=utf-8" },
+        "body_utf8": "<a/>"
+      },
+      "expected": { "captured": true, "content": "<a/>" }
+    },
+    {
+      "name": "text wildcard",
+      "request": {
+        "headers": { "Content-Type": "text/csv" },
+        "body_utf8": "a,b\n1,2\n"
+      },
+      "expected": { "captured": true, "content": "a,b\n1,2\n" }
+    },
+    {
+      "name": "yaml media type",
+      "request": {
+        "headers": { "Content-Type": "application/yaml" },
+        "body_utf8": "a: 1\n"
+      },
+      "expected": { "captured": true, "content": "a: 1\n" }
+    },
+    {
+      "name": "structured syntax suffix yaml",
+      "request": {
+        "headers": { "Content-Type": "application/vnd.example+yaml" },
+        "body_utf8": "a: 1\n"
+      },
+      "expected": { "captured": true, "content": "a: 1\n" }
+    },
+    {
+      "name": "form data is not captured by default",
+      "request": {
+        "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+        "body_utf8": "a=1&b=%C3%A9"
+      },
+      "expected": { "captured": false, "reason": "media type does not match default http_media_types" }
+    },
+    {
+      "requirement": "MAY",
+      "name": "form data is captured as-is without decoding when configured",
+      "config": { "http_media_types": ["application/x-www-form-urlencoded"] },
+      "request": {
+        "headers": { "Content-Type": "application/x-www-form-urlencoded" },
+        "body_utf8": "a=1&b=%C3%A9"
+      },
+      "expected": { "captured": true, "content": "a=1&b=%C3%A9" }
+    },
+    {
+      "name": "content encoding identity is ignored",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json",
+          "Content-Encoding": "identity"
+        },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": true, "content": "{}" }
+    },
+    {
+      "name": "truncated at max_size bytes",
+      "config": { "max_size": 5 },
+      "request": {
+        "headers": { "Content-Type": "text/plain" },
+        "body_utf8": "hello world"
+      },
+      "expected": { "captured": true, "content": "hello" }
+    },
+    {
+      "name": "truncation at a character boundary gives fewer than max_size bytes",
+      "config": { "max_size": 3 },
+      "request": {
+        "headers": { "Content-Type": "text/plain; charset=utf-8" },
+        "body_utf8": "abé"
+      },
+      "expected": { "captured": true, "content": "ab" },
+      "notes": "the first 3 bytes are `a`, `b` and the first byte of the 2-byte `é`, which is dropped"
+    },
+    {
+      "name": "max_size large enough to keep a multi-byte character",
+      "config": { "max_size": 4 },
+      "request": {
+        "headers": { "Content-Type": "text/plain; charset=utf-8" },
+        "body_utf8": "abé"
+      },
+      "expected": { "captured": true, "content": "abé" }
+    },
+    {
+      "name": "charset name needing normalization",
+      "request": {
+        "headers": { "Content-Type": "text/plain; charset=utf8" },
+        "body_utf8": "café"
+      },
+      "expected": { "captured": true, "content": "café" },
+      "requirement": "SHOULD",
+      "notes": "`utf8` is not an IANA charset name; SDKs SHOULD normalize it, an SDK that does not will report an unsupported charset instead"
+    },
+    {
+      "name": "quoted charset value",
+      "request": {
+        "headers": { "Content-Type": "text/plain; charset=\"utf-8\"" },
+        "body_utf8": "ok"
+      },
+      "expected": { "captured": true, "content": "ok" },
+      "requirement": "SHOULD"
+    },
+    {
+      "name": "feature disabled",
+      "config": { "enabled": false },
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": false, "reason": "feature disabled" }
+    },
+    {
+      "name": "max_size is zero",
+      "config": { "max_size": 0 },
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": true, "content": "{}" },
+      "notes": "invalid value is ignored as if not set, the default max_size (1024) applies"
+    },
+    {
+      "name": "max_size is negative",
+      "config": { "max_size": -1 },
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": true, "content": "{}" },
+      "notes": "invalid value is ignored as if not set, the default max_size (1024) applies"
+    },
+    {
+      "name": "span not recording",
+      "span_recording": false,
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": false, "reason": "span not recording" }
+    },
+    {
+      "name": "media type not in configuration",
+      "request": {
+        "headers": { "Content-Type": "application/octet-stream" },
+        "body_base64": "AAECAw=="
+      },
+      "expected": { "captured": false, "reason": "media type does not match" }
+    },
+    {
+      "name": "custom media types configuration",
+      "config": { "http_media_types": ["application/yaml"] },
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": false, "reason": "media type does not match" }
+    },
+    {
+      "name": "missing content type",
+      "request": {
+        "headers": {},
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": false, "reason": "missing or invalid Content-Type" }
+    },
+    {
+      "name": "invalid content type",
+      "request": {
+        "headers": { "Content-Type": "not a media type" },
+        "body_utf8": "{}"
+      },
+      "expected": { "captured": false, "reason": "missing or invalid Content-Type" }
+    },
+    {
+      "name": "empty body",
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_utf8": ""
+      },
+      "expected": { "captured": false, "reason": "empty body" }
+    },
+    {
+      "name": "multipart is ignored",
+      "config": { "http_media_types": ["*/*"] },
+      "request": {
+        "headers": { "Content-Type": "multipart/form-data; boundary=xxxxx" },
+        "body_utf8": "--xxxxx\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--xxxxx--\r\n"
+      },
+      "expected": { "captured": false, "reason": "multipart" },
+      "notes": "multipart is ignored even when the configured media types would match it"
+    },
+    {
+      "name": "compressed body is ignored",
+      "request": {
+        "headers": {
+          "Content-Type": "application/json",
+          "Content-Encoding": "gzip"
+        },
+        "body_base64": "H4sIAAAAAAAAA6uuBQBDv6ajAgAAAA=="
+      },
+      "expected": { "captured": false, "reason": "Content-Encoding is set" }
+    },
+    {
+      "name": "unsupported charset",
+      "request": {
+        "headers": { "Content-Type": "text/plain; charset=x-unknown-charset" },
+        "body_utf8": "hello"
+      },
+      "expected": { "captured": false, "reason": "unsupported charset" }
+    },
+    {
+      "name": "decoding error",
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body_base64": "//79"
+      },
+      "expected": { "captured": false, "reason": "decoding error" },
+      "notes": "bytes ff fe fd are not valid UTF-8"
+    }
+  ]
+}

@@ -19,23 +19,25 @@ internal readonly struct CapturedHeader(string name, string attributeKey)
 }
 
 /// <summary>
-/// Immutable HTTP server header-capture policy: the normalised request and response header names and their
-/// precomputed attribute keys.
+/// Immutable HTTP server capture policy: the normalised request and response header names with their precomputed
+/// attribute keys, and the request body capture policy.
 /// </summary>
 internal sealed class HttpServerCaptureSettings
 {
 	internal const string RequestHeaderAttributePrefix = "http.request.header.";
 	internal const string ResponseHeaderAttributePrefix = "http.response.header.";
 
-	internal static HttpServerCaptureSettings Empty { get; } = new([], []);
+	internal static HttpServerCaptureSettings Empty { get; } = new([], [], RequestBodyCaptureSettings.Disabled);
 
-	private HttpServerCaptureSettings(string[] requestHeaderNames, string[] responseHeaderNames)
+	private HttpServerCaptureSettings(string[] requestHeaderNames, string[] responseHeaderNames, RequestBodyCaptureSettings requestBody)
 	{
 		RequestHeaderNames = requestHeaderNames;
 		ResponseHeaderNames = responseHeaderNames;
 		RequestHeaders = CreateCapturedHeaders(requestHeaderNames, RequestHeaderAttributePrefix);
 		ResponseHeaders = CreateCapturedHeaders(responseHeaderNames, ResponseHeaderAttributePrefix);
-		IsEnabled = requestHeaderNames.Length > 0 || responseHeaderNames.Length > 0;
+		RequestBody = requestBody;
+		IsHeaderCaptureEnabled = requestHeaderNames.Length > 0 || responseHeaderNames.Length > 0;
+		IsEnabled = IsHeaderCaptureEnabled || requestBody.CapturesHttpServerRequests;
 	}
 
 	internal string[] RequestHeaderNames { get; }
@@ -45,36 +47,50 @@ internal sealed class HttpServerCaptureSettings
 	internal CapturedHeader[] ResponseHeaders { get; }
 
 	/// <summary>
+	/// The request body capture policy.
+	/// </summary>
+	internal RequestBodyCaptureSettings RequestBody { get; }
+
+	/// <summary>
 	/// <c>true</c> when at least one request or response header is configured for capture.
+	/// </summary>
+	internal bool IsHeaderCaptureEnabled { get; }
+
+	/// <summary>
+	/// <c>true</c> when any header is configured for capture or request body capture is active.
 	/// </summary>
 	internal bool IsEnabled { get; }
 
 	/// <summary>
-	/// Creates the capture policy from already-normalised name lists. <c>null</c> is treated as an empty list.
-	/// The arrays are retained and must not be mutated afterwards.
+	/// Creates the capture policy from already-normalised name lists. <c>null</c> is treated as an empty list, and a
+	/// <c>null</c> request body policy as disabled. The arrays are retained and must not be mutated afterwards.
 	/// </summary>
-	internal static HttpServerCaptureSettings Create(string[]? requestHeaderNames, string[]? responseHeaderNames)
+	internal static HttpServerCaptureSettings Create(string[]? requestHeaderNames, string[]? responseHeaderNames, RequestBodyCaptureSettings? requestBody = null)
 	{
 		requestHeaderNames ??= [];
 		responseHeaderNames ??= [];
+		requestBody ??= RequestBodyCaptureSettings.Disabled;
 
-		return requestHeaderNames.Length == 0 && responseHeaderNames.Length == 0
+		return requestHeaderNames.Length == 0 && responseHeaderNames.Length == 0 && ReferenceEquals(requestBody, RequestBodyCaptureSettings.Disabled)
 			? Empty
-			: new(requestHeaderNames, responseHeaderNames);
+			: new(requestHeaderNames, responseHeaderNames, requestBody);
 	}
 
 	internal static HttpServerCaptureSettings FromOptions(CompositeElasticOpenTelemetryOptions options) =>
-		Create(options.HttpServerCaptureRequestHeaders, options.HttpServerCaptureResponseHeaders);
+		Create(
+			options.HttpServerCaptureRequestHeaders,
+			options.HttpServerCaptureResponseHeaders,
+			RequestBodyCaptureSettings.Create(options.CaptureBodyEnabled, options.CaptureBodyScopes, options.CaptureBodyMaxSize, options.CaptureBodyHttpMediaTypes));
 
 	/// <summary>
-	/// <c>true</c> when both policies capture the same request and response header names in the same order.
+	/// <c>true</c> when both policies capture the same request and response header names in the same order, and the
+	/// same request bodies.
 	/// </summary>
-	internal bool HasSameHeaderLists(HttpServerCaptureSettings other) =>
+	internal bool HasSamePolicy(HttpServerCaptureSettings other) =>
 		ReferenceEquals(this, other) ||
-		(HeaderNameNormalizer.ListEquals(RequestHeaderNames, other.RequestHeaderNames) &&
-		 HeaderNameNormalizer.ListEquals(ResponseHeaderNames, other.ResponseHeaderNames));
-
-	internal static string FormatNames(string[] names) => string.Join(", ", names);
+		(OrdinalStringListComparer.Instance.Equals(RequestHeaderNames, other.RequestHeaderNames) &&
+		 OrdinalStringListComparer.Instance.Equals(ResponseHeaderNames, other.ResponseHeaderNames) &&
+		 RequestBody.HasSamePolicy(other.RequestBody));
 
 	private static CapturedHeader[] CreateCapturedHeaders(string[] names, string prefix)
 	{
@@ -147,7 +163,7 @@ internal static class HeaderNameNormalizer
 			}
 
 			// Validate before case folding so that a non-ASCII character cannot fold into an accepted ASCII name.
-			if (!IsToken(name))
+			if (!HttpTokens.IsToken(name.AsSpan()))
 			{
 				diagnostics?.Add(new(ConfigParsingDiagnosticKind.InvalidHeaderName, settingKey, source, name));
 				continue;
@@ -169,72 +185,10 @@ internal static class HeaderNameNormalizer
 
 		return names?.ToArray() ?? [];
 	}
-
-	/// <summary>
-	/// Ordinal, order-sensitive list equality. <c>null</c> equals only <c>null</c>, so "not set" and an explicit
-	/// empty list remain distinct.
-	/// </summary>
-	internal static bool ListEquals(string[]? left, string[]? right)
-	{
-		if (ReferenceEquals(left, right))
-			return true;
-
-		if (left is null || right is null || left.Length != right.Length)
-			return false;
-
-		for (var i = 0; i < left.Length; i++)
-		{
-			if (!string.Equals(left[i], right[i], StringComparison.Ordinal))
-				return false;
-		}
-
-		return true;
-	}
-
-	/// <summary>
-	/// A hash consistent with <see cref="ListEquals"/>.
-	/// </summary>
-	internal static int ListHashCode(string[]? names)
-	{
-		if (names is null)
-			return 0;
-
-		unchecked
-		{
-			var hash = 17;
-			foreach (var name in names)
-				hash = (hash * 31) + StringComparer.Ordinal.GetHashCode(name);
-
-			// Keeps an explicit empty list distinct from null.
-			return (hash * 31) + names.Length + 1;
-		}
-	}
-
-	// The RFC 9110 token grammar: one or more tchar.
-	internal static bool IsToken(string name)
-	{
-		if (name.Length == 0)
-			return false;
-
-		foreach (var c in name)
-		{
-			var isTokenChar = c switch
-			{
-				>= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' => true,
-				'!' or '#' or '$' or '%' or '&' or '\'' or '*' or '+' or '-' or '.' or '^' or '_' or '`' or '|' or '~' => true,
-				_ => false
-			};
-
-			if (!isTokenChar)
-				return false;
-		}
-
-		return true;
-	}
 }
 
 /// <summary>
-/// The header-capture lifecycle owned by one components instance: the tracing settings it reads, whether capture
+/// The HTTP server header and request body capture lifecycle owned by one components instance: the tracing settings it reads, whether capture
 /// is still active, and the once-only diagnostic flags shared by its Core subscriber and Framework enrichers.
 /// </summary>
 /// <remarks>
@@ -249,10 +203,32 @@ internal sealed class HttpServerCaptureRegistration(SettingsHolder<TraceRuntimeS
 	private readonly int[] _credentialWarningLogged = new int[CredentialHeaderNames.Length];
 	private int _inactive;
 	private int _configurationLogged;
+	private int _formWarningLogged;
 	private int _handlerFailureLogged;
 	private int _integratedPipelineWarningLogged;
+#if NET
+	private volatile bool _hasStartedRequestBodyCapture;
+#endif
 
 	internal SettingsHolder<TraceRuntimeSettings> TraceSettings { get; } = traceSettings;
+
+#if NETFRAMEWORK
+	/// <summary>
+	/// The Activity custom property under which ASP.NET (.NET Framework) body capture keeps its per-request state. Unique
+	/// to this registration, so each registration only ever sees its own state.
+	/// </summary>
+	internal string RequestBodyStatePropertyName { get; } = $"Elastic.OpenTelemetry.RequestBodyCapture.{Guid.NewGuid():N}";
+#endif
+
+#if NET
+	/// <summary>
+	/// <c>true</c> once ASP.NET Core request body capture has been installed on a request through this registration.
+	/// Until then no request can carry capture state to clean up, so the end of a request need not touch it.
+	/// </summary>
+	internal bool HasStartedRequestBodyCapture => _hasStartedRequestBodyCapture;
+
+	internal void MarkRequestBodyCaptureStarted() => _hasStartedRequestBodyCapture = true;
+#endif
 
 	internal bool IsActive => Volatile.Read(ref _inactive) == 0;
 
@@ -279,10 +255,19 @@ internal sealed class HttpServerCaptureRegistration(SettingsHolder<TraceRuntimeS
 		if (Interlocked.Exchange(ref _configurationLogged, 1) == 0)
 		{
 			logger.LogHttpServerCaptureConfigured(
-				settings.IsEnabled ? LogLevel.Information : LogLevel.Debug,
-				settings.IsEnabled ? "enabled" : "disabled",
-				HttpServerCaptureSettings.FormatNames(settings.RequestHeaderNames),
-				HttpServerCaptureSettings.FormatNames(settings.ResponseHeaderNames));
+				settings.IsHeaderCaptureEnabled ? LogLevel.Information : LogLevel.Debug,
+				settings.IsHeaderCaptureEnabled ? "enabled" : "disabled",
+				ListValueParser.Format(settings.RequestHeaderNames),
+				ListValueParser.Format(settings.ResponseHeaderNames));
+
+			var requestBody = settings.RequestBody;
+			logger.LogHttpServerBodyCaptureConfigured(
+				requestBody.CapturesHttpServerRequests ? LogLevel.Information : LogLevel.Debug,
+				requestBody.CapturesHttpServerRequests ? "enabled" : "disabled",
+				requestBody.Enabled,
+				ListValueParser.Format(requestBody.Scopes),
+				requestBody.MaxSize,
+				ListValueParser.Format(requestBody.HttpMediaTypes));
 
 #if NETSTANDARD2_0
 			if (settings.IsEnabled)
@@ -294,6 +279,16 @@ internal sealed class HttpServerCaptureRegistration(SettingsHolder<TraceRuntimeS
 		}
 
 		WarnCredentialHeaders(logger, settings);
+		WarnFormDataCapture(logger, settings);
+	}
+
+	/// <summary>
+	/// Warns once per registration when the body capture policy admits form data, which is captured without redaction.
+	/// </summary>
+	internal void WarnFormDataCapture(ILogger logger, HttpServerCaptureSettings settings)
+	{
+		if (settings.RequestBody.CapturesFormData && Interlocked.Exchange(ref _formWarningLogged, 1) == 0)
+			logger.LogHttpServerBodyCaptureFormMediaType();
 	}
 
 	/// <summary>
